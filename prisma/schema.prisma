@@ -1,0 +1,329 @@
+// Schéma Prisma - briques S1 (socle), S2 (authentification) et
+// S3 (modèles du jeu : affaires, échéanciers, événements, positions,
+// jalons de session, journal de trésorerie).
+// Le moteur de simulation (application des échéanciers et des
+// transformations d'événements, résolution par pas) arrive en S4.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Rôles et référentiels
+// ---------------------------------------------------------------------------
+
+enum Role {
+  PLAYER
+  ANIMATOR
+  ADMIN
+}
+
+// Type de produit financier d'une affaire du catalogue.
+enum DealType {
+  CREDIT_BAIL
+  CAPITAL
+  PRET_PARTICIPATIF
+}
+
+// Profil de risque affiché sur la fiche affaire (spec §2.4 : A/B/C).
+enum RiskProfile {
+  A
+  B
+  C
+}
+
+// Statut d'une affaire dans le catalogue.
+// - OPEN : souscriptible
+// - PROGRAMMED : apparition programmée à un jalon donné (calendrier)
+// - CLOSED : acompte à 100 % ou levée bouclée (grisée, visible en suivi)
+// - SCENARIO_RUNNING : affaire en cours de scénario (aléa révélé)
+enum DealStatus {
+  OPEN
+  PROGRAMMED
+  CLOSED
+  SCENARIO_RUNNING
+}
+
+// Phases de l'échéancier contractuel (couche 1 du moteur, spec §5.1) :
+// acomptes de fabrication (30/20/20/20/10 %), loyers d'avancement sur
+// encours débloqué, loyers pleins, option de cession (VR ≈ 1 %),
+// sortie de capital, dividendes.
+enum SchedulePhase {
+  ACOMPTE
+  AVANCEMENT
+  LOYER
+  VR
+  SORTIE
+  DIVIDENDE
+}
+
+// Types d'événements scénarisés (couche 2, spec §5.2).
+enum GameEventType {
+  RETARD
+  DEFAUT
+  SINISTRE
+  SUCCES
+  SORTIE
+}
+
+// Un événement s'exprime TOUJOURS comme une transformation de
+// l'échéancier, jamais comme un chiffre brut (cohérence des flux) :
+// décaler (param = mois), suspendre, réduire, augmenter, clôturer.
+enum ScheduleTransformation {
+  DELAY
+  SUSPEND
+  REDUCE
+  INCREASE
+  CLOSE
+}
+
+enum PositionStatus {
+  ACTIVE
+  CLOSED
+  LOST
+}
+
+// Barrière à deux niveaux (spec §3.2 bis) : statut de saisie d'un
+// joueur pour un jalon. PENDING = pas encore confirmé ; CONFIRMED =
+// positions validées (horodatage de reconfirmation remplaçant le
+// précédent) ; PASSED = « Je passe cette étape ».
+enum PlayerStepStatus {
+  PENDING
+  CONFIRMED
+  PASSED
+}
+
+// Statut d'un jalon pour la session : OPEN (saisie en cours),
+// COMPUTING (gel au calcul), CLOSED (calculé).
+enum SessionStepStatus {
+  OPEN
+  COMPUTING
+  CLOSED
+}
+
+// Journal de trésorerie : souscriptions (débit), flux encaissés,
+// ajustements d'événements, régularisations.
+enum CashKind {
+  SUBSCRIPTION
+  FLOW
+  EVENT
+  ADJUSTMENT
+}
+
+// ---------------------------------------------------------------------------
+// Session de club et comptes (S2)
+// ---------------------------------------------------------------------------
+
+// Session d'un club investisseur (une partie). Le code d'invitation à
+// 6 chiffres est fourni par l'animateur aux joueurs.
+model ClubSession {
+  id                String        @id @default(cuid())
+  name              String
+  invitationCode    String        @unique
+  isOpen            Boolean       @default(true)
+  // Pas de simulation en mois entre jalons (≈ 12 à 24 mois, paramétrable).
+  stepDurationMonths Int          @default(18)
+  // Chrono de pause piloté par l'animateur (brique S5) : échéance en
+  // temps réel affichée en compte à rebours côté joueur ; null = pas
+  // de chrono actif.
+  stepEndsAt        DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  // Passe S10p : horodatage du dernier reset de simulation par
+  // l'animateur. Les écrans joueurs comparent ce marqueur à leur
+  // dernière valeur vue : différent = la partie a été remise à zéro,
+  // chaque joueur est ramené au catalogue (≤ 10 s, polling AutoRefresh).
+  // Null = jamais réinitialisée (pas de redirection). Ne pas utiliser
+  // updatedAt pour ça : le chrono le toucherait et téléporterait les
+  // joueurs en cours de partie.
+  // Couche temps réel v2 (étude du 02/12, décision D1) : tampon de
+  // révision, incrémenté par toute server action mutatrice du jeu.
+  // Les clients SSE (/api/realtime) comparent cet entier : changé =
+  // un seul router.refresh(). Aucune donnée du jeu ne transite.
+  revision        Int           @default(0)
+  resetAt           DateTime?
+  memberships       Membership[]
+  deals             Deal[]
+  sessionSteps      SessionStep[]
+}
+
+model User {
+  id           String      @id @default(cuid())
+  email        String      @unique
+  firstName    String
+  lastName     String
+  phone        String?
+  role         Role        @default(PLAYER)
+  // Mode simulation : pas de mot de passe (email + code d'invitation).
+  // Le champ est prêt pour le mode réel (authentification renforcée).
+  passwordHash String?
+  consentAt    DateTime?
+  // Préférences d'utilisation (maquette FO-7, brique S8) :
+  // confirmations d'ordre par email, reportings d'étape, rappels à
+  // l'écran à l'ouverture d'une pause. Les envois email arrivent
+  // avec la brique T1 ; null = préférences par défaut (tout activé).
+  preferences Json?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  memberships  Membership[]
+}
+
+// Adhésion d'un compte à une session de club. L'enveloppe de départ
+// (200 000,00 €) est créditée à l'entrée dans la session.
+model Membership {
+  id              String           @id @default(cuid())
+  user            User             @relation(fields: [userId], references: [id])
+  userId          String
+  session         ClubSession      @relation(fields: [sessionId], references: [id])
+  sessionId       String
+  cashCents       Int              @default(20000000)
+  joinedAt        DateTime         @default(now())
+  positions       Position[]
+  playerSteps     PlayerStep[]
+  cashTransactions CashTransaction[]
+
+  @@unique([userId, sessionId])
+}
+
+// ---------------------------------------------------------------------------
+// Modèles du jeu (S3)
+// ---------------------------------------------------------------------------
+
+// Affaire du catalogue d'une session (fiche standard, spec §2.4) :
+// note de crédibilité /20, coup de cœur éventuel, descriptifs, montant,
+// durée, TRI attendu, profil de risque, part de souscription et
+// calendrier d'apparition (départ vs programmée à un jalon).
+model Deal {
+  id                      String          @id @default(cuid())
+  session                 ClubSession     @relation(fields: [sessionId], references: [id])
+  sessionId               String
+  name                    String
+  beneficiary             String
+  activityDescription     String
+  assetDescription        String
+  type                    DealType
+  isCoupDeCoeur           Boolean         @default(false)
+  credibilityNote         Int
+  riskProfile             RiskProfile
+  // Montant souscrit de l'affaire : acompte du montage (crédit-bail)
+  // ou montant de la levée (capital).
+  targetAmountCents       Int
+  // Part d'un souscripteur : 10 % de l'acompte (crédit-bail, engagé =
+  // le double de la part) ou 50 000,00 € (capital, plafond par joueur).
+  partPerSubscriberCents  Int
+  expectedTriPercent      Float
+  durationMonths          Int
+  appearAtStep            Int             @default(0)
+  status                  DealStatus      @default(OPEN)
+  createdAt               DateTime        @default(now())
+  updatedAt               DateTime        @updatedAt
+  scheduleEntries         ScheduleEntry[]
+  events                  GameEvent[]
+  positions               Position[]
+  cashTransactions        CashTransaction[]
+}
+
+// Échéancier contractuel de l'affaire (couche 1), au niveau affaire.
+// Le moteur décline ces flux par souscripteur (part / acompte) et les
+// date depuis l'origine de l'affaire (monthIndex en mois simulés).
+model ScheduleEntry {
+  id          String        @id @default(cuid())
+  deal        Deal          @relation(fields: [dealId], references: [id])
+  dealId      String
+  monthIndex  Int
+  phase       SchedulePhase
+  label       String?
+  amountCents Int
+
+  @@unique([dealId, monthIndex, phase])
+}
+
+// Événement scénarisé (couche 2) : ancré sur l'échéancier (date
+// simulée), typé, et exprimé comme une transformation. Révélé à la
+// demande par l'animateur (maîtrise du suspense, spec §6 vue Affaires).
+model GameEvent {
+  id                 String              @id @default(cuid())
+  deal               Deal                @relation(fields: [dealId], references: [id])
+  dealId             String
+  anchorMonth        Int
+  type               GameEventType
+  label              String
+  transformation     ScheduleTransformation
+  transformationParam Int?
+  isRevealed         Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+}
+
+// Prise de position d'un joueur sur une affaire. Ticket déterminé par
+// l'affaire (part fixe) : une position par joueur et par affaire.
+model Position {
+  id             String         @id @default(cuid())
+  deal           Deal           @relation(fields: [dealId], references: [id])
+  dealId         String
+  membership     Membership     @relation(fields: [membershipId], references: [id])
+  membershipId   String
+  // Montant engagé par le joueur (double de sa part en crédit-bail,
+  // part de capital en prise de capital).
+  investedCents  Int
+  takenAtStep    Int
+  status         PositionStatus @default(ACTIVE)
+  confirmedAt    DateTime
+  reconfirmedAt  DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([dealId, membershipId])
+}
+
+// Statut de saisie d'un joueur pour un jalon (barrière niveau 1).
+model PlayerStep {
+  id           String           @id @default(cuid())
+  membership   Membership       @relation(fields: [membershipId], references: [id])
+  membershipId String
+  step         Int
+  status       PlayerStepStatus @default(PENDING)
+  confirmedAt  DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@unique([membershipId, step])
+}
+
+// Jalon d'une session (T0 → T4). La validation explicite de
+// l'animateur (barrière niveau 2) lance le calcul global de l'étape.
+model SessionStep {
+  id          String           @id @default(cuid())
+  session     ClubSession      @relation(fields: [sessionId], references: [id])
+  sessionId   String
+  step        Int
+  status      SessionStepStatus @default(OPEN)
+  validatedAt DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@unique([sessionId, step])
+}
+
+// Journal de trésorerie d'un joueur : chaque souscription et chaque
+// flux versé, daté en mois simulés (courbe de valeur en escalier,
+// journal de trésorerie, historique de fin de partie).
+model CashTransaction {
+  id           String     @id @default(cuid())
+  membership   Membership @relation(fields: [membershipId], references: [id])
+  membershipId String
+  deal         Deal?      @relation(fields: [dealId], references: [id])
+  dealId       String?
+  monthIndex   Int
+  kind         CashKind
+  amountCents  Int
+  label        String?
+  createdAt    DateTime   @default(now())
+
+  @@index([membershipId, monthIndex])
+}
