@@ -1,0 +1,147 @@
+# SylvaGreen Club
+
+Application web du jeu de simulation d'investissement SylvaGreen : clubs
+investisseurs, prise de positions sur des affaires (crédit-bail, capital),
+reporting des gains en temps réel, back office animateur.
+
+À terme : PWA puis application mobile, avec un mode simulation (par défaut,
+apprentissage obligatoire) et un mode réel (investissements réels sur le fonds
+SylvaGreen Capital). Ce dépôt démarre par le mode simulation.
+
+## Briques du chantier
+
+| Brique | Contenu | État |
+|---|---|---|
+| S1 | Socle technique : Next.js + Prisma + CI | en place |
+| S2 | Authentification (code session 6 chiffres, inscription, rôles joueur / animateur) | en place |
+| S3 | Modèles du jeu : affaires, échéanciers, événements, positions, jalons, trésorerie | en place |
+| S4 | Socle UI joueur : charte maquette, navigation 5 onglets, bandeau d'étapes, KPIs, cartes affaires | en place |
+| S5 | Moteur de simulation : échéanciers par souscripteur, transformations d'événements, résolution par pas rejouable, barrière animateur, chrono | en place |
+| S6 | Passation d'ordre : fiche affaire (FO-2), écran d'ordre (FO-3), panier de l'étape, bouton unique « Valider / Éditer / Je passe », barrière de confirmations | en place |
+| S7+ | Portefeuille & gains, guide/documents, back office animateur complet | à venir |
+
+La spécification détaillée et les maquettes sont conservées hors dépôt.
+
+## Stack
+
+- Next.js 15 (App Router) + TypeScript strict
+- Auth.js (Authentification Credentials + rôles, sessions JWT)
+- Prisma + PostgreSQL 17 (Docker en local)
+- Zod pour la validation des données
+- Mailpit comme bac à sable emails en développement
+- Vitest pour les tests d'équivalence du moteur (Libsats/BGI)
+- CI GitHub Actions : typecheck + tests moteur + build à chaque push et pull request
+
+## Modèle de données du jeu (S3)
+
+- `Deal` : affaire du catalogue (type crédit-bail / capital / prêt
+  participatif, note /20, coup de cœur, profil de risque A/B/C, part de
+  souscription : 10 % d'acompte en crédit-bail ou 50 000,00 € en capital,
+  calendrier d'apparition par jalon).
+- `ScheduleEntry` : échéancier contractuel (acomptes 30/20/20/20/10 %,
+  loyers d'avancement, 60 loyers pleins, VR ≈ 1 %, sorties, dividendes),
+  daté en mois simulés.
+- `GameEvent` : événement scénarisé ancré sur l'échéancier, toujours
+  exprimé comme une transformation (décaler, suspendre, réduire,
+  augmenter, clôturer), jamais un chiffre brut.
+- `Position` : prise de position d'un joueur (une par joueur et par
+  affaire, ticket déterminé par l'affaire).
+- `PlayerStep` / `SessionStep` : barrière à deux niveaux (confirmations
+  des joueurs, validation animateur qui lance le calcul de l'étape).
+- `CashTransaction` : journal de trésorerie daté (souscriptions, flux,
+  événements) pour la courbe de valeur et les historiques.
+- `ClubSession.stepDurationMonths` : pas de simulation paramétrable
+  (≈ 12 à 24 mois entre jalons).
+
+Le moteur (application des échéanciers, transformations, résolution par
+pas jusqu'à 10 ans) est la brique suivante.
+
+## Prérequis
+
+- Node.js 22 LTS
+- Git
+- Docker Desktop
+- VS Code avec les extensions ESLint, Prettier, Prisma
+
+## Installation locale (PowerShell, une commande par ligne)
+
+```powershell
+cd $HOME\Documents\projets
+git clone https://github.com/olivierpellegrin-ops/sylvagreen-club.git
+cd sylvagreen-club
+Copy-Item .env.example .env
+npm install
+docker compose up -d
+npm run db:push
+npm run db:seed
+npm run dev
+```
+
+Après `Copy-Item .env.example .env`, renseigner dans `.env` un `AUTH_SECRET`
+généré localement (voir `docs/SECRETS.md`). Les autres valeurs par défaut
+conviennent au développement local.
+
+L'application démarre sur http://localhost:3500, l'interface Mailpit
+sur http://localhost:8026.
+
+## Jeu de données de démonstration
+
+`npm run db:seed` crée, sans rien dupliquer :
+
+- une session de club « Club Démo SylvaGreen » avec le code
+  d'invitation **123456**, et ses jalons T0 à T4 ;
+- un compte animateur de démonstration :
+  `animateur.demo@sylvagreen.club` (rôle animateur) ;
+- trois affaires de démonstration :
+  - **Scierie Lesbats - écorceur** (crédit-bail, coup de cœur, note 18/20) :
+    acompte de 72 000,00 €, part de 7 200,00 € par souscripteur
+    (engagé : le double), échéancier complet acomptes / avancement /
+    60 loyers / VR, un événement retard de livraison ;
+  - **Granulats BGI - relance** (prise de capital, note 16/20) : levée de
+    500 000,00 € en 10 parts de 50 000,00 €, sortie à 7 ans au TRI 17 % ;
+  - **Séchoir DUPUY** (crédit-bail, note 15/20) : programmée à T1
+    (calendrier d'apparition).
+
+Les chiffres de ces affaires sont illustratifs, choisis pour être lisibles ;
+le calibrage exact du modèle Lesbats et les tests d'équivalence arrivent
+avec le moteur.
+
+La première connexion avec votre propre email et le code 123456 déroule
+l'inscription joueur (prénom, nom, téléphone facultatif, consentement) et
+crédite l'enveloppe de départ de 200 000,00 € ; le catalogue apparaît
+alors sur l'accueil.
+
+## Ports locaux dédiés
+
+La stack SylvaGreen Club n'utilise pas les ports standard, déjà occupés
+sur le poste de développement par d'autres environnements (notamment la
+stack Chemins et Fontaines) :
+
+| Service | Port local |
+|---|---|
+| Application Next.js | 3500 |
+| PostgreSQL 17 | 5433 |
+| Mailpit SMTP | 1026 |
+| Mailpit interface web | 8026 |
+
+Le port de l'application est fixé dans les scripts npm (`next dev -p 3500`)
+pour éviter la bascule automatique de Next.js vers un port de remplacement
+lorsque le port standard est occupé.
+
+## Règles du chantier
+
+- Une brique = une branche + une pull request + CI verte avant merge.
+- Jamais de secret dans le dépôt (voir `docs/SECRETS.md`).
+- Comptes et services du chantier sous l'adresse
+  olivier.pellegrin@sylvagreen-capital.fr (séparation stricte des
+  environnements).
+- Le fichier `package-lock.json` est committé après le premier
+  `npm install` local (il dépasse la taille que l'outillage de push de
+  l'agent traite de façon fiable). La CI passera de `npm install` à
+  `npm ci` une fois le lock présent.
+
+## Déploiement (à venir)
+
+Phase simulation : Vercel + Neon (région Union européenne). Le dimensionnement
+et le passage à un environnement national multi-clubs sont décrits dans la
+spécification (annexe B).
