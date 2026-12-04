@@ -1,0 +1,226 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { signIn } from "next-auth/react";
+
+type FlowResponse = {
+  status: "login" | "register" | "error";
+  sessionName?: string;
+  message?: string;
+};
+
+export default function LoginPage() {
+  const router = useRouter();
+
+  const [code, setCode] = useState("");
+  const [email, setEmail] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [consent, setConsent] = useState(false);
+
+  const [needsRegistration, setNeedsRegistration] = useState(false);
+  const [sessionName, setSessionName] = useState("");
+  const [message, setMessage] = useState("");
+  const [pending, setPending] = useState(false);
+
+  async function handleContinue(event: React.FormEvent) {
+    event.preventDefault();
+    setPending(true);
+    setMessage("");
+    try {
+      const res = await fetch("/api/auth/flow", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, email }),
+      });
+      const data: FlowResponse = await res.json();
+
+      if (data.status === "error") {
+        setMessage(data.message ?? "Code ou email invalide.");
+        return;
+      }
+      if (data.status === "register") {
+        setSessionName(data.sessionName ?? "");
+        setNeedsRegistration(true);
+        return;
+      }
+
+      const result = await signIn("credentials", {
+        mode: "login",
+        code,
+        email,
+        redirect: false,
+      });
+      if (result?.error) {
+        setMessage("Connexion impossible. Vérifiez le code et l'email.");
+        return;
+      }
+      router.replace("/");
+      router.refresh();
+    } catch {
+      setMessage("Erreur réseau. Réessayez.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function handleRegister(event: React.FormEvent) {
+    event.preventDefault();
+    setMessage("");
+    if (firstName.trim().length < 2 || lastName.trim().length < 2) {
+      setMessage("Prénom et nom sont requis (2 caractères minimum).");
+      return;
+    }
+    if (!consent) {
+      setMessage("Le consentement est obligatoire pour participer.");
+      return;
+    }
+    setPending(true);
+    try {
+      const result = await signIn("credentials", {
+        mode: "register",
+        code,
+        email,
+        firstName,
+        lastName,
+        phone,
+        consent,
+        redirect: false,
+      });
+      if (result?.error) {
+        setMessage("Inscription impossible. Vérifiez vos informations.");
+        return;
+      }
+      router.replace("/");
+      router.refresh();
+    } catch {
+      setMessage("Erreur réseau. Réessayez.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <main className="auth-layout">
+      <div className="auth-card">
+        <p className="hero-kicker">SylvaGreen Club</p>
+        <h1>Entrée dans la session</h1>
+
+        {!needsRegistration ? (
+          <form onSubmit={handleContinue} noValidate suppressHydrationWarning>
+            <p className="hero-sub">
+              Saisissez le code d&apos;invitation à 6 chiffres fourni par
+              l&apos;animateur, puis votre email.
+            </p>
+            <label className="field" htmlFor="code">
+              Code d&apos;invitation
+              <input
+                id="code"
+                name="code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="123456"
+                required
+              />
+            </label>
+            <label className="field" htmlFor="email">
+              Email
+              <input
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="prenom.nom@email.fr"
+                required
+              />
+            </label>
+            <button
+              className={"btn btn-primary" + (pending ? " sg-pending" : "")}
+              type="submit"
+              disabled={pending}
+            >
+              {pending ? "Vérification..." : "Continuer"}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleRegister} noValidate suppressHydrationWarning>
+            <p className="hero-sub">
+              Première connexion à la session {sessionName}. Quelques
+              informations pour les reportings de la session.
+            </p>
+            <label className="field" htmlFor="firstName">
+              Prénom
+              <input
+                id="firstName"
+                name="firstName"
+                type="text"
+                autoComplete="given-name"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                required
+              />
+            </label>
+            <label className="field" htmlFor="lastName">
+              Nom
+              <input
+                id="lastName"
+                name="lastName"
+                type="text"
+                autoComplete="family-name"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                required
+              />
+            </label>
+            <label className="field" htmlFor="phone">
+              Téléphone (facultatif)
+              <input
+                id="phone"
+                name="phone"
+                type="tel"
+                autoComplete="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+              />
+            </label>
+            <label className="field field-checkbox" htmlFor="consent">
+              <input
+                id="consent"
+                name="consent"
+                type="checkbox"
+                checked={consent}
+                onChange={(e) => setConsent(e.target.checked)}
+                required
+              />
+              <span>
+                J&apos;accepte que mes coordonnées (prénom, nom, email,
+                téléphone) soient utilisées pour les reportings de la session
+                dans le cadre de la simulation pédagogique.
+              </span>
+            </label>
+            <button
+              className={"btn btn-primary" + (pending ? " sg-pending" : "")}
+              type="submit"
+              disabled={pending}
+            >
+              {pending ? "Création du compte..." : "Créer mon compte et entrer"}
+            </button>
+          </form>
+        )}
+
+        {message ? <p className="error">{message}</p> : null}
+        <p className="disclaimer">
+          Simulation pédagogique : aucune donnée bancaire en mode simulation.
+        </p>
+      </div>
+    </main>
+  );
+}
