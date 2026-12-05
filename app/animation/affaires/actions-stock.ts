@@ -1,8 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 
-import { type Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 import { auth } from "@/lib/auth";
 import { prisma, withSessionLock } from "@/lib/db";
@@ -12,16 +13,26 @@ import {
   dealToStockImport,
   eventScriptItemSchema,
   importNewCount,
+  type EventScriptItem,
 } from "@/lib/readyDeals";
 import { buildStandardSchedule, standardPartCents } from "@/lib/engine/schedule";
+import { affairesHref, formContext, parseDealForm } from "@/lib/dealForm";
 
 // Actions du stock tampon (chantier affaires : G1 import d'essai, G2
-// simulation). L'import copie les affaires du club courant vers le
-// stock (outil JETABLE en attendant le push Zoho du chantier 1) ;
-// « Simuler dans ce club » crée la copie Deal dans la session du club
-// sélectionné (spec §3.4 : une même PRÊTE est simulable dans
-// plusieurs clubs, une copie indépendante par session ; la ReadyDeal
-// reste au stock, réutilisable).
+// simulation, G3 pop-up d'édition BO-10 v2) :
+//   - l'import copie les affaires du club courant vers le stock
+//     (outil JETABLE en attendant le push Zoho du chantier 1) ;
+//   - « Simuler dans ce club » crée la copie Deal dans la session du
+//     club sélectionné (spec §3.4 : une même PRÊTE est simulable dans
+//     plusieurs clubs, une copie indépendante par session ; la
+//     ReadyDeal reste au stock, réutilisable) ;
+//   - updateReadyDealAction sauvegarde la pop-up d'édition sur une
+//     affaire du stock : l'enregistrement d'une NOUVELLE la fait
+//     passer PRÊTE (verte, simulable) ;
+//   - duplicateToStockAction (Dupliquer dans la pop-up) est LE mode
+//     de création manuelle depuis l'arbitrage D-G4 (le bouton
+//     « + Nouvelle affaire » a disparu) : la copie retombe TOUJOURS
+//     dans le stock, en NOUVELLE, éditable dans la même pop-up.
 
 async function requireAnimatorSessionId(): Promise<string> {
   const session = await auth();
@@ -82,6 +93,41 @@ export async function importClubDealsToStockAction(): Promise<void> {
   revalidatePath("/animation");
 }
 
+// Région administrative du club (brique G2, spec §5, arbitrage
+// D-G3) : saisie par l'animateur sur l'écran Affaires ; elle pilote
+// le tri du stock (région du club d'abord), le badge doré et les
+// filtres région. Pas de bump de révision : la région ne change
+// aucune donnée du jeu côté joueur (D-G2 : stock invisible FO).
+export async function setClubRegionAction(
+  sessionId: string,
+  formData: FormData
+): Promise<void> {
+  await requireAnimatorSessionId();
+
+  const formRegion = formData.get("region");
+  const trimmed =
+    typeof formRegion === "string" ? formRegion.trim() : "";
+  if (trimmed !== "" && !(ADMIN_REGIONS as readonly string[]).includes(trimmed)) {
+    throw new Error("Région administrative inconnue.");
+  }
+
+  const clubSession = await prisma.clubSession.findUnique({
+    where: { id: sessionId },
+    select: { id: true },
+  });
+  if (!clubSession) {
+    throw new Error("Club introuvable.");
+  }
+
+  await prisma.clubSession.update({
+    where: { id: sessionId },
+    data: { region: trimmed === "" ? null : trimmed },
+  });
+
+  revalidatePath("/animation/affaires");
+  revalidatePath("/animation");
+}
+
 // Simulation dans un club (brique G2, spec §3.4/§4) : copie Deal
 // complète dans la session visée — carte d'identité, calibrage,
 // échéancier standard REGENERÉ par le moteur (source de vérité
@@ -91,9 +137,14 @@ export async function importClubDealsToStockAction(): Promise<void> {
 // aussi — pas d'édition, pas de simulation, aucun contournement.
 // Une même ReadyDeal ne se simule pas deux fois dans le MÊME club
 // (une copie par session ; les autres clubs restent libres).
+// Brique G3 : l'action est aussi appelée depuis le pied de la
+// pop-up d'édition ; le contexte (club sélectionné + filtre
+// région) voyagent en champs cachés et la redirection referme la
+// pop-up sur la vue Affaires.
 export async function simulateReadyDealAction(
   readyDealId: string,
-  sessionId: string
+  sessionId: string,
+  formData: FormData
 ): Promise<void> {
   await requireAnimatorSessionId();
 
@@ -110,7 +161,7 @@ export async function simulateReadyDealAction(
     );
   }
   // R2/R3 : PRÊTE = données minimales valides. Une affaire éditée les
-  // porte forcément (l'édition pop-up, G3, le garantira) ; on
+  // porte forcément (l'édition pop-up G3 le garantit) ; on
   // revalide ici, la garde serveur ne fait confiance à personne.
   if (
     readyDeal.productType === null ||
@@ -226,39 +277,241 @@ export async function simulateReadyDealAction(
   revalidatePath("/animation/affaires");
   revalidatePath("/animation");
   revalidatePath("/");
+  // Brique G3 : depuis la pop-up comme depuis une carte du stock,
+  // la simulation referme l'écran sur la vue Affaires, contexte
+  // (club + filtre région) préservé.
+  redirect(affairesHref(formContext(formData)));
 }
 
-// Région administrative du club (brique G2, spec §5, arbitrage
-// D-G3) : saisie par l'animateur sur l'écran Affaires ; elle pilote
-// le tri du stock (région du club d'abord), le badge doré et les
-// filtres région. Pas de bump de révision : la région ne change
-// aucune donnée du jeu côté joueur (D-G2 : stock invisible FO).
-export async function setClubRegionAction(
-  sessionId: string,
+// Sauvegarde de la pop-up d'édition sur une affaire du STOCK
+// (brique G3, spec §6.3 état 1 de la maquette) : la pop-up porte
+// l'intégralité des données de l'ancienne page éditeur ; à
+// l'enregistrement la fiche du stock est mise à jour et une
+// NOUVELLE passe PRÊTE (verte, simulable). La garde R1 tient :
+// une affaire PRÊTE ne redevient jamais NOUVELLE. L'échéancier
+// n'est PAS stocké (R3) : buildStandardSchedule ne sert qu'à
+// valider le calibrage saisi, la simulation le régénérera.
+// Pas de bump de révision : le stock est invisible côté joueur
+// (D-G2).
+export async function updateReadyDealAction(
+  readyDealId: string,
   formData: FormData
 ): Promise<void> {
   await requireAnimatorSessionId();
+  const context = formContext(formData);
 
-  const formRegion = formData.get("region");
-  const trimmed =
-    typeof formRegion === "string" ? formRegion.trim() : "";
-  if (trimmed !== "" && !(ADMIN_REGIONS as readonly string[]).includes(trimmed)) {
-    throw new Error("Région administrative inconnue.");
+  const parsed = parseDealForm(formData);
+  if (parsed === null) {
+    redirect(
+      `/animation/affaires?edit=ready:${readyDealId}&statut=invalide&${new URLSearchParams(
+        context
+      ).toString()}`
+    );
+  }
+  const { input, region, isCoupDeCoeur, events } = parsed;
+
+  // Calibrage moteur (convention S5) : en crédit-bail, le montant
+  // souscrit est l'acompte du montage (10 % de l'équipement) ; en
+  // capital ou participatif, la levée ou le prêt saisi.
+  const targetAmountCents = Math.round(
+    input.type === "CREDIT_BAIL"
+      ? input.amountEuros * 10
+      : input.amountEuros * 100
+  );
+
+  // Validation du calibrage par la source de vérité unique : un
+  // échéancier vide = calibrage impossible, la fiche ne passe pas
+  // PRÊTE avec des données qui ne simuleront jamais.
+  const schedule = buildStandardSchedule({
+    type: input.type,
+    targetAmountCents,
+    expectedTriPercent: input.expectedTriPercent,
+    durationMonths: input.durationMonths,
+  });
+  if (schedule.length === 0) {
+    redirect(
+      `/animation/affaires?edit=ready:${readyDealId}&statut=invalide&${new URLSearchParams(
+        context
+      ).toString()}`
+    );
   }
 
-  const clubSession = await prisma.clubSession.findUnique({
-    where: { id: sessionId },
+  const existing = await prisma.readyDeal.findUnique({
+    where: { id: readyDealId },
     select: { id: true },
   });
-  if (!clubSession) {
-    throw new Error("Club introuvable.");
+  if (!existing) {
+    throw new Error("Affaire du stock introuvable.");
   }
 
-  await prisma.clubSession.update({
-    where: { id: sessionId },
-    data: { region: trimmed === "" ? null : trimmed },
+  // Champ Json Prisma (leçon G1) : les null IMBRIQUÉS passent au
+  // runtime, le cast satisfait le type ; un script vidé devient
+  // DbNull (SQL NULL), une clé omise laisserait l'ancien script.
+  await prisma.readyDeal.update({
+    where: { id: readyDealId },
+    data: {
+      name: input.name,
+      beneficiary: input.beneficiary,
+      descriptionActivity: input.activityDescription,
+      descriptionEquipment: input.assetDescription,
+      productType: input.type,
+      credibilityNote: input.credibilityNote,
+      riskLevel: input.riskProfile,
+      favourite: isCoupDeCoeur,
+      targetAmountCents,
+      durationMonths: input.durationMonths,
+      targetIrr: input.expectedTriPercent,
+      appearAtStep: input.appearAtStep,
+      region,
+      eventScript:
+        events.length > 0
+          ? (events as unknown as Prisma.InputJsonValue)
+          : Prisma.DbNull,
+      // R2 : l'enregistrement d'une NOUVELLE la fait passer PRÊTE ;
+      // une PRÊTE reste PRÊTE, jamais de retour en arrière.
+      status: "READY",
+      editedAt: new Date(),
+    },
   });
 
   revalidatePath("/animation/affaires");
   revalidatePath("/animation");
+  redirect(affairesHref(context));
+}
+
+// Dupliquer (brique G3, arbitrage D-G4 : LA création manuelle) :
+// la copie retombe dans le STOCK GLOBAL, en NOUVELLE — jamais
+// directement dans un club. Depuis une affaire du stock ou une
+// affaire simulée (y compris ENGAGÉE, lecture seule : Dupliquer
+// reste la seule action disponible, maquette BO-10 v2 état 3), la
+// copie porte carte d'identité, calibrage, région et script
+// d'événements sérialisé ; zohoDealId null (elle ne vient pas de
+// Zoho, l'idempotence R5 ne la concerne pas). La redirection
+// ouvre la pop-up d'édition SUR LA COPIE : l'animateur l'ajuste,
+// l'enregistre (elle passe PRÊTE) puis la simule dans le club de
+// son choix.
+
+// Champs copiés par Dupliquer : carte d'identité + calibrage de la
+// source, sans zohoDealId (la copie ne vient pas de Zoho) et sans
+// échéancier (R3 : il sera régénéré à la simulation).
+interface DuplicateCore {
+  name: string;
+  beneficiary: string | null;
+  region: string | null;
+  descriptionActivity: string | null;
+  descriptionEquipment: string | null;
+  productType: "CREDIT_BAIL" | "CAPITAL" | "PRET_PARTICIPATIF" | null;
+  credibilityNote: number | null;
+  riskLevel: string | null;
+  favourite: boolean;
+  targetAmountCents: number | null;
+  durationMonths: number | null;
+  targetIrr: number | null;
+  appearAtStep: number;
+}
+
+// Source « affaire du stock » : copie directe des champs, script
+// sérialisé revalidé (un stock d'essai peut contenir n'importe
+// quoi) — items invalides = copie sans script.
+async function loadReadyDuplicate(
+  sourceId: string
+): Promise<{ core: DuplicateCore; eventScript: EventScriptItem[] | null }> {
+  const readyDeal = await prisma.readyDeal.findUnique({
+    where: { id: sourceId },
+  });
+  if (!readyDeal) {
+    throw new Error("Affaire du stock introuvable.");
+  }
+  const parsedScript = eventScriptItemSchema
+    .array()
+    .max(3)
+    .safeParse(readyDeal.eventScript ?? []);
+  return {
+    core: {
+      name: readyDeal.name,
+      beneficiary: readyDeal.beneficiary,
+      region: readyDeal.region,
+      descriptionActivity: readyDeal.descriptionActivity,
+      descriptionEquipment: readyDeal.descriptionEquipment,
+      productType: readyDeal.productType,
+      credibilityNote: readyDeal.credibilityNote,
+      riskLevel: readyDeal.riskLevel,
+      favourite: readyDeal.favourite,
+      targetAmountCents: readyDeal.targetAmountCents,
+      durationMonths: readyDeal.durationMonths,
+      targetIrr: readyDeal.targetIrr,
+      appearAtStep: readyDeal.appearAtStep,
+    },
+    eventScript: parsedScript.success ? parsedScript.data : null,
+  };
+}
+
+// Source « affaire simulée » : mappage catalogue → stock (G1),
+// y compris le script reconstitué depuis les événements créés.
+async function loadDealDuplicate(
+  sourceId: string
+): Promise<{ core: DuplicateCore; eventScript: EventScriptItem[] | null }> {
+  const deal = await prisma.deal.findUnique({
+    where: { id: sourceId },
+    include: { events: true },
+  });
+  if (!deal) {
+    throw new Error("Affaire simulée introuvable.");
+  }
+  const mapped = dealToStockImport(deal);
+  return {
+    core: {
+      name: mapped.name,
+      beneficiary: mapped.beneficiary,
+      region: mapped.region,
+      descriptionActivity: mapped.descriptionActivity,
+      descriptionEquipment: mapped.descriptionEquipment,
+      productType: mapped.productType,
+      credibilityNote: mapped.credibilityNote,
+      riskLevel: mapped.riskLevel,
+      favourite: mapped.favourite,
+      targetAmountCents: mapped.targetAmountCents,
+      durationMonths: mapped.durationMonths,
+      targetIrr: mapped.targetIrr,
+      appearAtStep: mapped.appearAtStep,
+    },
+    eventScript: mapped.eventScript,
+  };
+}
+
+export async function duplicateToStockAction(
+  sourceKind: "ready" | "deal",
+  sourceId: string,
+  formData: FormData
+): Promise<void> {
+  await requireAnimatorSessionId();
+  const context = formContext(formData);
+
+  const { core, eventScript } =
+    sourceKind === "ready"
+      ? await loadReadyDuplicate(sourceId)
+      : await loadDealDuplicate(sourceId);
+
+  // Champ Json Prisma (leçon G1) : la clé est omise sans script,
+  // les null imbriqués passent au runtime derrière le cast.
+  const created = await prisma.readyDeal.create({
+    data: {
+      ...core,
+      name: `${core.name} (copie)`,
+      zohoDealId: null,
+      status: "NEW",
+      ...(eventScript !== null
+        ? { eventScript: eventScript as unknown as Prisma.InputJsonValue }
+        : {}),
+    },
+    select: { id: true },
+  });
+
+  revalidatePath("/animation/affaires");
+  revalidatePath("/animation");
+  // La duplication enchaîne sur l'édition de la copie (NOUVELLE,
+  // édition obligatoire avant simulation, garde R1).
+  const params = new URLSearchParams(context);
+  params.set("edit", `ready:${created.id}`);
+  redirect(`/animation/affaires?${params.toString()}`);
 }

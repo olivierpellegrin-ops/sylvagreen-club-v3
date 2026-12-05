@@ -3966,3 +3966,204 @@ button.sg-pending:disabled {
   border: 1.5px solid #e9d8a6;
   font-weight: 800;
 }
+
+/* ==========================================================================
+   BO-10 v2 — Pop-up d'édition bloquante (brique G3, spec §6.3)
+   L'édition se fait AU-DESSUS de la vue Affaires, en pop-up
+   exclusive : arrière-plan inactif (assombri + désaturé), sortie
+   uniquement par Enregistrer ou Annuler (Échap = Annuler).
+   ========================================================================== */
+
+/* Vue Affaires derrière la pop-up : assombrie, désaturée. */
+.behind {
+  filter: saturate(0.55) brightness(0.94);
+}
+
+/* Voile plein écran : la pop-up est bloquante, rien d'autre du
+   back-office n'est atteignable tant qu'elle est ouverte. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 26px 18px;
+  overflow: auto;
+}
+
+.modal {
+  background: #fff;
+  border-radius: 14px;
+  width: min(1060px, 96%);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: 92vh;
+}
+
+/* Entête : même bandeau sombre que le back-office, titre + pastille
+   d'état (NOUVELLE orange / SIMULÉE verte / ENGAGÉE grise). */
+.modal-head {
+  background: var(--sg-slate);
+  color: #fff;
+  padding: 13px 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.modal-head .mt {
+  font-weight: 800;
+  font-size: 14.5px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.modal-head .msub {
+  font-size: 11px;
+  color: #94a3b8;
+  display: block;
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.modal-head .esc {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.m-pill-new {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 20px;
+  background: #fff7ed;
+  color: #c2410c;
+  border: 1.5px solid var(--sg-orange);
+  white-space: nowrap;
+}
+
+.m-pill-ok {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 20px;
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1.5px solid var(--sg-green);
+  white-space: nowrap;
+}
+
+.m-pill-ro {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 20px;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1.5px solid #94a3b8;
+  white-space: nowrap;
+}
+
+/* Bandeau d'erreur de validation (redirection ?statut=invalide). */
+.modal-err {
+  margin: 0;
+  padding: 10px 20px;
+  background: #fef2f2;
+  border-bottom: 1.5px solid #fecaca;
+  color: var(--sg-red);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* Le formulaire occupe le reste de la pop-up : les champs défilent
+   (champs + mini-Gantt), le pied d'actions reste visible. */
+.modal-form {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-fields {
+  border: 0;
+  margin: 0;
+  padding: 16px 20px 6px;
+  min-width: 0;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* État 3 de la maquette : affaire ENGAGÉE = lecture seule — les
+   champs sont coupés d'un coup (fieldset disabled) et estompés ; le
+   journal des joueurs fait foi, seul le pied (Dupliquer) reste
+   actif. */
+.modal.ro .modal-fields {
+  pointer-events: none;
+  opacity: 0.62;
+}
+
+/* Pied de pop-up : actions centralisées à gauche (Dupliquer,
+   Forcer la clôture, Rouvrir, Simuler dans ce club), Enregistrer /
+   Annuler à droite. */
+.modal-foot {
+  padding: 13px 20px;
+  border-top: 1.5px solid var(--sg-line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: #f8fafc;
+  flex-wrap: wrap;
+}
+
+.modal-foot .fact {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.modal-foot .note {
+  font-size: 11px;
+  color: var(--sg-gray);
+}
+
+.modal-foot .foot-right {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* Titres de cartes cliquables : le nom d'une affaire du stock ou
+   d'une affaire simulée ouvre la pop-up d'édition. */
+.rdy .t a,
+.sim .t a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.rdy .t a:hover,
+.sim .t a:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 900px) {
+  .overlay {
+    padding: 10px;
+  }
+
+  .modal-foot .foot-right {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

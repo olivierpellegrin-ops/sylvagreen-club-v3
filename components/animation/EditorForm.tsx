@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import {
   buildStandardSchedule,
@@ -9,17 +8,28 @@ import {
   type StandardDealType,
 } from "@/lib/engine/schedule";
 import { euros } from "@/lib/format";
+import { ADMIN_REGIONS } from "@/lib/readyDeals";
 
-import BoShell from "@/components/animation/BoShell";
-import BoTabs from "@/components/animation/BoTabs";
-import PendingButton from "@/components/PendingButton";
-
-// Éditeur d'affaires (maquette BO-10), disposition fidèle : carte
-// d'identité, calibrage et script d'événements en trois encadrés,
-// échéancier rendu en mini-Gantt à pistes (blocs de phases,
-// événements épinglés). Le calibrage et le Gantt se recalculent en
-// direct à la saisie ; « Enregistrer l'affaire » crée l'affaire
-// complète dans la session de l'animateur.
+// Corps de la pop-up d'édition bloquante (brique G3, maquette BO-10
+// v2, spec §6.3) : l'ancienne page « Éditeur » a disparu, ses trois
+// encadrés (carte d'identité, calibrage avec dérivés en direct,
+// script d'événements E1-E3) et son échéancier en mini-Gantt vivent
+// maintenant AU-DESSUS de la vue Affaires, dans une pop-up
+// exclusive. Le calibrage et le Gantt se recalculent en direct à la
+// saisie ; la pop-up se ferme par Enregistrer ou Annuler (Échap =
+// Annuler, géré par le composant ModalEsc).
+//
+// Le composant ne rend NI l'entête ni les boutons : l'entête (titre,
+// pastille d'état NOUVELLE / SIMULÉE / ENGAGÉE) est rendu par la page
+// serveur, et le pied de pop-up (Dupliquer, Forcer la clôture,
+// Rouvrir, Simuler dans ce club, Annuler, Enregistrer) est passé en
+// prop `footer` par la page — il vit DANS le même formulaire pour que
+// les boutons d'action soumettent avec formAction et que
+// useFormStatus (PendingButton) reflète toute soumission.
+//
+// Lecture seule (R4, affaire engagée) : le <fieldset disabled> coupe
+// tous les champs d'un coup — le journal des joueurs fait foi, la
+// sauvegarde est de toute façon refusée côté serveur.
 
 const TYPE_OPTIONS: ReadonlyArray<{
   value: StandardDealType;
@@ -74,9 +84,9 @@ interface Piste {
   text?: string;
 }
 
-// Événement prérempli de l'éditeur (passe S10n) : l'édition et la
-// duplication d'une affaire existante rechargent son script (jusqu'à
-// trois transformations, calibrage de l'éditeur).
+// Événement prérempli de la pop-up : l'édition (affaire du stock ou
+// affaire simulée éditable) recharge son script (jusqu'à trois
+// transformations, calibrage de l'éditeur).
 export interface EditorInitialEvent {
   anchor: string;
   type: string;
@@ -85,8 +95,9 @@ export interface EditorInitialEvent {
   param: string;
 }
 
-// Carte d'identité + calibrage préremplis (passe S10n) : édition
-// (?id=…) ou duplication (?duplicate=…) d'une affaire existante.
+// Carte d'identité + calibrage préremplis. La RÉGION est éditable
+// depuis la brique G3 (spec §5 : elle pilote le tri du stock, le
+// badge doré et les filtres région du club).
 export interface EditorInitial {
   name: string;
   beneficiary: string;
@@ -100,70 +111,49 @@ export interface EditorInitial {
   durationMonths: number;
   expectedTriPercent: number;
   appearAtStep: number;
+  region: string | null;
   events: EditorInitialEvent[];
 }
 
 export default function EditorForm({
   action,
   initial,
-  subtitle,
-  submitLabel,
+  formId,
+  footer,
+  readOnly = false,
   stepDurationMonths = 18,
 }: {
   action: (formData: FormData) => Promise<void>;
-  // Valeurs de préremplissage (édition / duplication) ; omises =
-  // brouillon de démonstration.
-  initial?: EditorInitial;
-  // Titre du bandeau (mode édition / copie) ; défaut brouillon.
-  subtitle?: string;
-  // Libellé du bouton de soumission selon le mode.
-  submitLabel?: string;
+  // Valeurs de préremplissage : obligatoires en G3 (la pop-up
+  // n'édite que des affaires existantes, plus de brouillon vierge).
+  initial: EditorInitial;
+  // Identifiant du formulaire : la page peut le cibler si besoin.
+  formId: string;
+  // Pied de pop-up (actions + Annuler + Enregistrer), rendu par la
+  // page serveur à l'intérieur du formulaire.
+  footer: ReactNode;
+  // R4 : affaire engagée = lecture seule (champs coupés d'un coup
+  // par le fieldset, Enregistrer désactivé côté page, garde serveur).
+  readOnly?: boolean;
   // Pas de la simulation en mois (stepDurationMonths de la session) :
   // cadre les fenêtres T0 → T4 du détail du montage financier.
   stepDurationMonths?: number;
 }) {
-  // Brouillon de démonstration prérempli (maquette BO-10) :
-  // l'animateur repart d'une carte crédible et ajuste tout.
-  const [type, setType] = useState<StandardDealType>(
-    initial?.type ?? "CREDIT_BAIL"
-  );
-  const [amountEuros, setAmountEuros] = useState(
-    initial?.amountEuros ?? 465000
-  );
+  const [type, setType] = useState<StandardDealType>(initial.type);
+  const [amountEuros, setAmountEuros] = useState(initial.amountEuros);
   const [durationMonths, setDurationMonths] = useState(
-    initial?.durationMonths ?? 60
+    initial.durationMonths
   );
-  const [triPercent, setTriPercent] = useState(initial?.expectedTriPercent ?? 11.8);
+  const [triPercent, setTriPercent] = useState(initial.expectedTriPercent);
   // Apparition au catalogue : contrôlée pour recalculer le détail du
   // montage financier en direct quand l'animateur change de jalon.
-  const [appearAtStep, setAppearAtStep] = useState(
-    initial?.appearAtStep ?? 1
-  );
+  const [appearAtStep, setAppearAtStep] = useState(initial.appearAtStep);
   const [events, setEvents] = useState<EventDraft[]>(() => {
-    if (initial) {
-      const drafts = initial.events.slice(0, 3).map((event) => ({ ...event }));
-      while (drafts.length < 3) {
-        drafts.push(emptyEvent("52"));
-      }
-      return drafts;
+    const drafts = initial.events.slice(0, 3).map((event) => ({ ...event }));
+    while (drafts.length < 3) {
+      drafts.push(emptyEvent("52"));
     }
-    return [
-      {
-        anchor: "14",
-        type: "RETARD",
-        label: "Retard de pièces détachées (aléa bénin)",
-        transform: "DELAY",
-        param: "2",
-      },
-      {
-        anchor: "38",
-        type: "SINISTRE",
-        label: "Incident de séchage (perte ponctuelle)",
-        transform: "REDUCE",
-        param: "20",
-      },
-      emptyEvent("52"),
-    ];
+    return drafts;
   });
 
   // Calibrage moteur (convention S5) : en crédit-bail, le montant
@@ -369,35 +359,14 @@ export default function EditorForm({
   const pos = (month: number) => (month / scale) * 100;
 
   return (
-    <form action={action} className="anim-page bo-host">
-      <BoShell
-        subtitle={subtitle ?? "Éditeur d'affaires — brouillon « VOGEL »"}
-        actions={
-          <>
-            <Link href="/animation/affaires" className="bo-btn ghost small">
-              Annuler
-            </Link>
-            <PendingButton type="submit" className="bo-btn small">
-              {submitLabel ?? "Enregistrer l'affaire"}
-            </PendingButton>
-          </>
-        }
-      >
-        <BoTabs active="editeur" />
-
+    <form action={action} id={formId} className="modal-form">
+      <fieldset className="modal-fields" disabled={readOnly}>
         <div className="ed-grid3">
           <section className="card">
             <h2 className="card-t">Carte d&apos;identité</h2>
             <label className="field">
               Nom de l&apos;affaire
-              <input
-                name="name"
-                required
-                minLength={3}
-                defaultValue={
-                  initial?.name ?? "Séchoir haute température — Scierie VOGEL"
-                }
-              />
+              <input name="name" required minLength={3} defaultValue={initial.name} />
             </label>
             <label className="field">
               Bénéficiaire
@@ -405,7 +374,7 @@ export default function EditorForm({
                 name="beneficiary"
                 required
                 minLength={3}
-                defaultValue={initial?.beneficiary ?? "Scierie VOGEL (scierie, Vosges)"}
+                defaultValue={initial.beneficiary}
               />
             </label>
             <label className="field">
@@ -427,7 +396,7 @@ export default function EditorForm({
               <textarea
                 name="activityDescription"
                 rows={3}
-                defaultValue={initial?.activityDescription ?? "Scierie vosgienne, 12 salariés, CA 3,2 M€."}
+                defaultValue={initial.activityDescription}
               />
             </label>
             <label className="field">
@@ -435,7 +404,7 @@ export default function EditorForm({
               <textarea
                 name="assetDescription"
                 rows={3}
-                defaultValue={initial?.assetDescription ?? "Séchoir 60 t/an, livraison 8 mois."}
+                defaultValue={initial.assetDescription}
               />
             </label>
             <div className="ed-row">
@@ -448,12 +417,12 @@ export default function EditorForm({
                   max={20}
                   step={1}
                   required
-                  defaultValue={initial?.credibilityNote ?? 16}
+                  defaultValue={initial.credibilityNote}
                 />
               </label>
               <label className="field">
                 Risque
-                <select name="riskProfile" defaultValue={initial?.riskProfile ?? "A"}>
+                <select name="riskProfile" defaultValue={initial.riskProfile}>
                   <option value="A">A</option>
                   <option value="B">B</option>
                   <option value="C">C</option>
@@ -464,10 +433,21 @@ export default function EditorForm({
                 <input
                   type="checkbox"
                   name="isCoupDeCoeur"
-                  defaultChecked={initial?.isCoupDeCoeur ?? false}
+                  defaultChecked={initial.isCoupDeCoeur}
                 />
               </label>
             </div>
+            <label className="field">
+              Région administrative
+              <select name="region" defaultValue={initial.region ?? ""}>
+                <option value="">Région inconnue</option>
+                {ADMIN_REGIONS.map((region) => (
+                  <option key={region} value={region}>
+                    {region}
+                  </option>
+                ))}
+              </select>
+            </label>
           </section>
 
           <section className="card">
@@ -778,10 +758,11 @@ export default function EditorForm({
             proposée aux joueurs ; une affaire d&apos;un jalon futur reste
             programmée et s&apos;ouvrira automatiquement le moment venu.
             L&apos;échéancier complet reste ajustable ensuite, affaire par
-            affaire.
+            affaire — sauf affaire engagée : le journal des joueurs fait foi.
           </p>
         </section>
-      </BoShell>
+      </fieldset>
+      {footer}
     </form>
   );
 }

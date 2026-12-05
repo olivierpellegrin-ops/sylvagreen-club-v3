@@ -3,23 +3,22 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { z } from "zod";
-
 import { auth } from "@/lib/auth";
 import { bumpRevision } from "@/lib/realtime";
 import { prisma, withSessionLock } from "@/lib/db";
-import {
-  buildStandardSchedule,
-  standardPartCents,
-} from "@/lib/engine/schedule";
+import { buildStandardSchedule, standardPartCents } from "@/lib/engine/schedule";
+import { affairesHref, formContext, parseDealForm } from "@/lib/dealForm";
 
-// Action de l'éditeur d'affaires (maquette BO-10) : crée une affaire
-// complète dans la session — carte d'identité, calibrage, échéancier
-// standard généré par le moteur et script d'événements optionnel
-// (jusqu'à trois transformations épinglées sur l'échéancier).
-// Réservée à l'animateur ; une affaire d'apparition au jalon courant
-// est immédiatement souscriptible, une affaire d'un jalon futur
-// reste PROGRAMMED (le moteur l'ouvrira le moment venu, brique S7b).
+// Actions des affaires SIMULÉES du club (brique G3, pop-up bloquante
+// BO-10 v2, spec §6.3) : la sauvegarde d'une affaire éditable
+// (updateDealAction) régénère son échéancier standard et remplace son
+// script d'événements ; Forcer la clôture et Rouvrir restent les
+// règles du jeu d'avant la fusion (S10l). L'ancienne action
+// createDealAction (« + Nouvelle affaire ») est SUPPRIMÉE (arbitrage
+// D-G4) : la création manuelle passe par Dupliquer dans la pop-up,
+// qui pose une copie NOUVELLE dans le stock (actions-stock.ts).
+// La validation du formulaire vit dans lib/dealForm.ts (module pur,
+// partagé avec la sauvegarde du stock).
 
 async function requireAnimatorSessionId(): Promise<string> {
   const session = await auth();
@@ -30,198 +29,37 @@ async function requireAnimatorSessionId(): Promise<string> {
   return session.user.sessionId;
 }
 
-const dealSchema = z.object({
-  name: z.string().trim().min(3, "Nom de l'affaire requis."),
-  beneficiary: z.string().trim().min(3, "Bénéficiaire requis."),
-  activityDescription: z.string().trim(),
-  assetDescription: z.string().trim(),
-  type: z.enum(["CREDIT_BAIL", "CAPITAL", "PRET_PARTICIPATIF"]),
-  credibilityNote: z.coerce.number().int().min(0).max(20),
-  riskProfile: z.enum(["A", "B", "C"]),
-  // Montant saisi en euros : équipement HT (crédit-bail) ou levée /
-  // prêt (capital, participatif).
-  amountEuros: z.coerce.number().positive().max(100_000_000),
-  expectedTriPercent: z.coerce.number().min(0).max(60),
-  durationMonths: z.coerce.number().int().min(12).max(360),
-  appearAtStep: z.coerce.number().int().min(0).max(4),
-});
-
-const eventSchema = z.object({
-  anchorMonth: z.coerce.number().int().min(0).max(360),
-  type: z.enum(["RETARD", "DEFAUT", "SINISTRE", "SUCCES", "SORTIE"]),
-  label: z.string().trim().min(3),
-  transformation: z.enum(["DELAY", "SUSPEND", "REDUCE", "INCREASE", "CLOSE"]),
-  transformationParam: z.coerce.number().int().min(0).max(120).nullable(),
-});
-
-// Un événement n'est créé que si l'animateur a choisi un type ET
-// rempli un libellé ; la transformation DELAY demande un paramètre
-// (mois), les autres l'acceptent (pourcentage, ou aucun).
-function parseEvent(
-  formData: FormData,
-  index: number
-): z.infer<typeof eventSchema> | null {
-  const type = formData.get(`ev${index}Type`);
-  const label = formData.get(`ev${index}Label`);
-  if (typeof type !== "string" || type === "" || typeof label !== "string" || label.trim() === "") {
-    return null;
-  }
-  const paramRaw = formData.get(`ev${index}Param`);
-  const parsed = eventSchema.safeParse({
-    anchorMonth: formData.get(`ev${index}Anchor`),
-    type,
-    label,
-    transformation: formData.get(`ev${index}Transform`),
-    transformationParam:
-      typeof paramRaw === "string" && paramRaw.trim() !== ""
-        ? paramRaw
-        : null,
-  });
-  return parsed.success ? parsed.data : null;
-}
-
-export async function createDealAction(formData: FormData): Promise<void> {
-  const sessionId = await requireAnimatorSessionId();
-
-  const parsed = dealSchema.safeParse({
-    name: formData.get("name"),
-    beneficiary: formData.get("beneficiary"),
-    activityDescription: formData.get("activityDescription") ?? "",
-    assetDescription: formData.get("assetDescription") ?? "",
-    type: formData.get("type"),
-    credibilityNote: formData.get("credibilityNote"),
-    riskProfile: formData.get("riskProfile"),
-    amountEuros: formData.get("amountEuros"),
-    expectedTriPercent: formData.get("expectedTriPercent"),
-    durationMonths: formData.get("durationMonths"),
-    appearAtStep: formData.get("appearAtStep"),
-  });
-  if (!parsed.success) {
-    redirect("/animation/affaires/editeur?statut=invalide");
-  }
-  const input = parsed.data;
-  const isCoupDeCoeur = formData.get("isCoupDeCoeur") !== null;
-
-  // Calibrage moteur (convention S5) : en crédit-bail, le montant
-  // souscrit est l'acompte du montage (10 % de l'équipement) ; en
-  // capital ou participatif, c'est la levée ou le prêt saisi.
-  const targetAmountCents = Math.round(
-    input.type === "CREDIT_BAIL"
-      ? input.amountEuros * 10
-      : input.amountEuros * 100
-  );
-  const partPerSubscriberCents = standardPartCents(targetAmountCents);
-
-  const schedule = buildStandardSchedule({
-    type: input.type,
-    targetAmountCents,
-    expectedTriPercent: input.expectedTriPercent,
-    durationMonths: input.durationMonths,
-  });
-  if (schedule.length === 0) {
-    redirect("/animation/affaires/editeur?statut=invalide");
-  }
-
-  const events = [1, 2, 3]
-    .map((index) => parseEvent(formData, index))
-    .filter((event): event is z.infer<typeof eventSchema> => event !== null);
-
-  // Synchronisation (03/12) : le jalon ouvert est relu SOUS le verrou
-  // puis l'affaire est créée dans la même transaction — une
-  // validation d'étape concurrente ne peut pas s'intercaler.
-  await withSessionLock(sessionId, async (tx) => {
-    const openStep = await tx.sessionStep.findFirst({
-      where: { sessionId, status: "OPEN" },
-      orderBy: { step: "asc" },
-    });
-    const status =
-      openStep !== null && input.appearAtStep <= openStep.step
-        ? ("OPEN" as const)
-        : ("PROGRAMMED" as const);
-
-    const deal = await tx.deal.create({
-      data: {
-        sessionId,
-        name: input.name,
-        beneficiary: input.beneficiary,
-        activityDescription: input.activityDescription,
-        assetDescription: input.assetDescription,
-        type: input.type,
-        isCoupDeCoeur,
-        credibilityNote: input.credibilityNote,
-        riskProfile: input.riskProfile,
-        targetAmountCents,
-        partPerSubscriberCents,
-        expectedTriPercent: input.expectedTriPercent,
-        durationMonths: input.durationMonths,
-        appearAtStep: input.appearAtStep,
-        status,
-      },
-    });
-    await tx.scheduleEntry.createMany({
-      data: schedule.map((entry) => ({ ...entry, dealId: deal.id })),
-    });
-    if (events.length > 0) {
-      await tx.gameEvent.createMany({
-        data: events.map((event) => ({
-          dealId: deal.id,
-          anchorMonth: event.anchorMonth,
-          type: event.type,
-          label: event.label,
-          transformation: event.transformation,
-          transformationParam: event.transformationParam,
-        })),
-      });
-    }
-  });
-
-  await bumpRevision(sessionId);
-  revalidatePath("/animation/affaires");
-  revalidatePath("/animation");
-  revalidatePath("/");
-  redirect("/animation/affaires");
-}
-
-// Édition d'une affaire éditable (passe S10n, retour d'Olivier :
-// « les affaires doivent pouvoir être éditées si elles ne sont pas
-// encore passées » ; élargi 04/12 : « les affaires de départ doivent
-// rester modifiables, quoi qu'il arrive ») : tant qu'aucun joueur
-// n'a pris position dessus, l'animateur peut corriger sa carte
-// d'identité, son calibrage et son script d'événements depuis
-// l'éditeur prérempli (?id=…). Sont éditables : une affaire
-// PROGRAMMÉE (pas encore apparue) et une affaire OUVERTE sans
-// position ni écriture de trésorerie — les affaires de départ
-// (appearAtStep 0) restent OPEN après un reset, elles doivent
-// rester corrigeables en toute période du jeu. L'échéancier
-// standard est REGENERÉ (le calibrage change les acomptes et les
-// loyers) et les événements sont REMPLACÉS. Une affaire où des
-// positions vivent (OPEN souscrite, CLOSED, LOST) garde son
-// échéancier : le réécrire réécrirait l'histoire du journal de
-// trésorerie.
+// Édition d'une affaire simulée ÉDITABLE (pop-up BO-10 v2, état 2 de
+// la maquette) : tant qu'aucun joueur n'a pris position et qu'aucune
+// écriture de trésorerie n'existe, l'animateur peut corriger la carte
+// d'identité, le calibrage, la région et le script d'événements.
+// Sont éditables : une affaire PROGRAMMÉE (pas encore apparue) et une
+// affaire OUVERTE sans position ni écriture — les affaires de départ
+// (appearAtStep 0) restent OPEN après un reset, elles doivent rester
+// corrigeables en toute période du jeu (retour Olivier 04/12).
+// L'échéancier standard est REGENERÉ (le calibrage change les
+// acomptes et les loyers) et les événements sont REMPLACÉS. Une
+// affaire où des positions vivent (OPEN souscrite, CLOSED, LOST)
+// garde son échéancier : le réécrire réécrirait l'histoire du journal
+// de trésorerie — la pop-up l'affiche alors en lecture seule (R4) et
+// cette action refuse quand même, la garde serveur ne fait confiance
+// à personne.
 export async function updateDealAction(
   dealId: string,
   formData: FormData
 ): Promise<void> {
   const sessionId = await requireAnimatorSessionId();
+  const context = formContext(formData);
 
-  const parsed = dealSchema.safeParse({
-    name: formData.get("name"),
-    beneficiary: formData.get("beneficiary"),
-    activityDescription: formData.get("activityDescription") ?? "",
-    assetDescription: formData.get("assetDescription") ?? "",
-    type: formData.get("type"),
-    credibilityNote: formData.get("credibilityNote"),
-    riskProfile: formData.get("riskProfile"),
-    amountEuros: formData.get("amountEuros"),
-    expectedTriPercent: formData.get("expectedTriPercent"),
-    durationMonths: formData.get("durationMonths"),
-    appearAtStep: formData.get("appearAtStep"),
-  });
-  if (!parsed.success) {
-    redirect("/animation/affaires/editeur?statut=invalide");
+  const parsed = parseDealForm(formData);
+  if (parsed === null) {
+    redirect(
+      `/animation/affaires?edit=deal:${dealId}&statut=invalide&${new URLSearchParams(
+        context
+      ).toString()}`
+    );
   }
-  const input = parsed.data;
-  const isCoupDeCoeur = formData.get("isCoupDeCoeur") !== null;
+  const { input, region, isCoupDeCoeur, events } = parsed;
 
   // Calibrage moteur (convention S5) : en crédit-bail, le montant
   // souscrit est l'acompte du montage (10 % de l'équipement) ; en
@@ -240,12 +78,12 @@ export async function updateDealAction(
     durationMonths: input.durationMonths,
   });
   if (schedule.length === 0) {
-    redirect("/animation/affaires/editeur?statut=invalide");
+    redirect(
+      `/animation/affaires?edit=deal:${dealId}&statut=invalide&${new URLSearchParams(
+        context
+      ).toString()}`
+    );
   }
-
-  const events = [1, 2, 3]
-    .map((index) => parseEvent(formData, index))
-    .filter((event): event is z.infer<typeof eventSchema> => event !== null);
 
   // Synchronisation (03/12) : l'affaire est relue sous le verrou, le
   // jalon ouvert aussi ; l'édition (statut, échéancier regénéré,
@@ -309,6 +147,9 @@ export async function updateDealAction(
         durationMonths: input.durationMonths,
         appearAtStep: input.appearAtStep,
         status,
+        // Région administrative (brique G3, spec §5) : la copie du
+        // club reste géolocalisée même après retouche à l'édition.
+        region,
       },
     });
     // Échéancier regénéré et script d'événements remplacé : une
@@ -337,7 +178,7 @@ export async function updateDealAction(
   revalidatePath("/animation/affaires");
   revalidatePath("/animation");
   revalidatePath("/");
-  redirect("/animation/affaires");
+  redirect(affairesHref(context));
 }
 
 // Clôture FORCÉE par l'animateur (passe S10l, retour tablette
@@ -347,8 +188,9 @@ export async function updateDealAction(
 // ferme l'affaire à son pourcentage ACTUEL : plus aucune
 // souscription ni complément possible, les positions existantes
 // gardent leurs droits (flux et gains au prorata de leur part).
-// Une affaire fermée sous 100 % est signalée « close · forcée » ;
-// l'animateur peut la ROUVRIR tant que le jalon n'est pas validé.
+// Une affaire fermée sous 100 % est signalée « close · forcée » ; le
+// bouton Rouvrir de la pop-up la rouvre tant que le jalon n'est pas
+// validé.
 export async function forceCloseDealAction(dealId: string): Promise<void> {
   const sessionId = await requireAnimatorSessionId();
 
