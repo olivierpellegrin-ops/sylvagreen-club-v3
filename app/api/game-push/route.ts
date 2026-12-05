@@ -1,5 +1,7 @@
 import { timingSafeEqual } from "crypto";
 
+import { type Prisma } from "@prisma/client";
+
 import { prisma } from "@/lib/db";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { gamePushSchema, mapGamePushToReadyDeal } from "@/lib/readyDeals";
@@ -74,8 +76,19 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
+    // Champ Json Prisma : null au SOMMET n'est pas accepté tel quel
+    // (JsonNull/DbNull à part), on omet donc la clé sans script ;
+    // les null IMBRIQUÉS (transformationParam) passent très bien au
+    // runtime, le cast ne fait que satisfaire le type InputJsonValue
+    // qui les exclut.
+    const { eventScript, ...core } = mapGamePushToReadyDeal(parsed.data);
     await prisma.readyDeal.create({
-      data: mapGamePushToReadyDeal(parsed.data),
+      data: {
+        ...core,
+        ...(eventScript !== null
+          ? { eventScript: eventScript as unknown as Prisma.InputJsonValue }
+          : {}),
+      },
     });
   } catch (error) {
     if (

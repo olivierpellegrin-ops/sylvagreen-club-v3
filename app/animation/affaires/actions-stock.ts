@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 
+import { type Prisma } from "@prisma/client";
+
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { dealToStockImport, importNewCount } from "@/lib/readyDeals";
@@ -64,11 +66,20 @@ export async function importClubDealsToStockAction(): Promise<void> {
   }
 
   const newCount = importNewCount(toImport.length);
+  // Champ Json Prisma : null au SOMMET interdit tel quel (clé omise
+  // sans script) ; les null IMBRIQUÉS passent au runtime, le cast
+  // satisfait seulement le type InputJsonValue.
   await prisma.readyDeal.createMany({
-    data: toImport.map((deal, index) => ({
-      ...dealToStockImport(deal),
-      status: index < newCount ? ("NEW" as const) : ("READY" as const),
-    })),
+    data: toImport.map((deal, index) => {
+      const { eventScript, ...core } = dealToStockImport(deal);
+      return {
+        ...core,
+        status: index < newCount ? ("NEW" as const) : ("READY" as const),
+        ...(eventScript !== null
+          ? { eventScript: eventScript as unknown as Prisma.InputJsonValue }
+          : {}),
+      };
+    }),
   });
 
   revalidatePath("/animation/affaires");
