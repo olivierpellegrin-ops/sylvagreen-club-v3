@@ -123,13 +123,20 @@ export async function simulateReadyDealAction(
     );
   }
 
+  // Captures TYPÉES avant la closure : le rétrécissement TypeScript
+  // (garde null ci-dessus) ne survit pas à l'intérieur du callback
+  // withSessionLock, on fige donc les valeurs non nulles ici.
+  const dealProductType = readyDeal.productType;
+  const dealCredibilityNote = readyDeal.credibilityNote;
+  const dealDurationMonths = readyDeal.durationMonths;
+
   const targetAmountCents = readyDeal.targetAmountCents;
   const expectedTriPercent = readyDeal.targetIrr ?? 0;
   const schedule = buildStandardSchedule({
-    type: readyDeal.productType,
+    type: dealProductType,
     targetAmountCents,
     expectedTriPercent,
-    durationMonths: readyDeal.durationMonths,
+    durationMonths: dealDurationMonths,
   });
   if (schedule.length === 0) {
     throw new Error("Calibrage invalide : l'échéancier standard est vide.");
@@ -179,9 +186,9 @@ export async function simulateReadyDealAction(
         beneficiary: readyDeal.beneficiary ?? "",
         activityDescription: readyDeal.descriptionActivity ?? "",
         assetDescription: readyDeal.descriptionEquipment ?? "",
-        type: readyDeal.productType,
+        type: dealProductType,
         isCoupDeCoeur: readyDeal.favourite,
-        credibilityNote: readyDeal.credibilityNote,
+        credibilityNote: dealCredibilityNote,
         riskProfile:
           readyDeal.riskLevel === "A" || readyDeal.riskLevel === "B" || readyDeal.riskLevel === "C"
             ? readyDeal.riskLevel
@@ -189,7 +196,7 @@ export async function simulateReadyDealAction(
         targetAmountCents,
         partPerSubscriberCents: standardPartCents(targetAmountCents),
         expectedTriPercent,
-        durationMonths: readyDeal.durationMonths,
+        durationMonths: dealDurationMonths,
         appearAtStep: readyDeal.appearAtStep,
         status,
         // Traçabilité de la copie (spec §7) : quelle ReadyDeal, et
