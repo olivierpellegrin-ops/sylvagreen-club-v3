@@ -5,27 +5,23 @@ import { revalidatePath } from "next/cache";
 import { type Prisma } from "@prisma/client";
 
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/db";
-import { dealToStockImport, importNewCount } from "@/lib/readyDeals";
+import { prisma, withSessionLock } from "@/lib/db";
+import { bumpRevision } from "@/lib/realtime";
+import {
+  ADMIN_REGIONS,
+  dealToStockImport,
+  eventScriptItemSchema,
+  importNewCount,
+} from "@/lib/readyDeals";
+import { buildStandardSchedule, standardPartCents } from "@/lib/engine/schedule";
 
-// Import d'essai vers le stock tampon (brique G1, spec §3 «
-// Alimentation du stock pour l'essai », décision Olivier) : le
-// chantier 1 (push Zoho) n'étant pas encore codé, le stock est
-// alimenté par COPIE des affaires déjà créées dans le club courant.
-// Outil JETABLE : il disparaîtra en mode actif, remplacé par le
-// flux Zoho.
-//
-// Règles :
-//   - rejouable sans doublonnage : seules les affaires dont le nom
-//     n'existe pas encore au stock sont copiées ;
-//   - 2 à 3 affaires volontairement laissées NOUVELLES (les plus
-//     récemment modifiées) pour tester le parcours d'édition
-//     obligatoire ; les autres arrivent PRÊTES (leurs données sont
-//     complètes et valides, issues du catalogue) ;
-//   - pas de zohoDealId (l'import ne vient pas de Zoho) ;
-//   - le stock est GLOBAL (D-G2 : invisible côté joueurs) : pas de
-//     verrou de session ni de bump de révision — aucune donnée du
-//     jeu ne bouge.
+// Actions du stock tampon (chantier affaires : G1 import d'essai, G2
+// simulation). L'import copie les affaires du club courant vers le
+// stock (outil JETABLE en attendant le push Zoho du chantier 1) ;
+// « Simuler dans ce club » crée la copie Deal dans la session du club
+// sélectionné (spec §3.4 : une même PRÊTE est simulable dans
+// plusieurs clubs, une copie indépendante par session ; la ReadyDeal
+// reste au stock, réutilisable).
 
 async function requireAnimatorSessionId(): Promise<string> {
   const session = await auth();
@@ -80,6 +76,180 @@ export async function importClubDealsToStockAction(): Promise<void> {
           : {}),
       };
     }),
+  });
+
+  revalidatePath("/animation/affaires");
+  revalidatePath("/animation");
+}
+
+// Simulation dans un club (brique G2, spec §3.4/§4) : copie Deal
+// complète dans la session visée — carte d'identité, calibrage,
+// échéancier standard REGENERÉ par le moteur (source de vérité
+// unique : rien d'échelonné ne vit dans le stock), script
+// d'événements recopié non révélé. Garde R1 DOUBLE : le bouton est
+// désactivé sur une NOUVELLE côté UI, et l'action serveur refuse
+// aussi — pas d'édition, pas de simulation, aucun contournement.
+// Une même ReadyDeal ne se simule pas deux fois dans le MÊME club
+// (une copie par session ; les autres clubs restent libres).
+export async function simulateReadyDealAction(
+  readyDealId: string,
+  sessionId: string
+): Promise<void> {
+  await requireAnimatorSessionId();
+
+  const readyDeal = await prisma.readyDeal.findUnique({
+    where: { id: readyDealId },
+  });
+  // Garde R1 : une NOUVELLE n'est jamais simulable.
+  if (!readyDeal) {
+    throw new Error("Affaire du stock introuvable.");
+  }
+  if (readyDeal.status !== "READY") {
+    throw new Error(
+      "Pas d'édition, pas de simulation : cette affaire est NOUVELLE, éditez-la et enregistrez-la d'abord."
+    );
+  }
+  // R2/R3 : PRÊTE = données minimales valides. Une affaire éditée les
+  // porte forcément (l'édition pop-up, G3, le garantira) ; on
+  // revalide ici, la garde serveur ne fait confiance à personne.
+  if (
+    readyDeal.productType === null ||
+    readyDeal.targetAmountCents === null ||
+    readyDeal.durationMonths === null ||
+    readyDeal.credibilityNote === null
+  ) {
+    throw new Error(
+      "Données incomplètes : complétez le type, le montant, la durée et la note à l'édition avant de simuler."
+    );
+  }
+
+  const targetAmountCents = readyDeal.targetAmountCents;
+  const expectedTriPercent = readyDeal.targetIrr ?? 0;
+  const schedule = buildStandardSchedule({
+    type: readyDeal.productType,
+    targetAmountCents,
+    expectedTriPercent,
+    durationMonths: readyDeal.durationMonths,
+  });
+  if (schedule.length === 0) {
+    throw new Error("Calibrage invalide : l'échéancier standard est vide.");
+  }
+
+  // Script d'événements sérialisé (spec §6.3) : revalidé au passage,
+  // items invalides ignorés silencieusement (le stock d'essai peut
+  // venir de l'import, jamais d'un éditeur malveillant).
+  const parsedScript = eventScriptItemSchema
+    .array()
+    .max(3)
+    .safeParse(readyDeal.eventScript ?? []);
+  const events = parsedScript.success ? parsedScript.data : [];
+
+  await withSessionLock(sessionId, async (tx) => {
+    const clubSession = await tx.clubSession.findUnique({
+      where: { id: sessionId },
+      select: { id: true },
+    });
+    if (!clubSession) {
+      throw new Error("Club introuvable.");
+    }
+    // Une copie par club : déjà simulée ici = refus.
+    const already = await tx.deal.findFirst({
+      where: { sessionId, readyDealId },
+      select: { id: true },
+    });
+    if (already) {
+      throw new Error("Cette affaire est déjà simulée dans ce club.");
+    }
+    // Même règle que l'ancien éditeur (createDealAction) : une
+    // affaire d'apparition au jalon courant est immédiatement
+    // OUVERTE, une apparition future reste PROGRAMMÉE.
+    const openStep = await tx.sessionStep.findFirst({
+      where: { sessionId, status: "OPEN" },
+      orderBy: { step: "asc" },
+    });
+    const status =
+      openStep !== null && readyDeal.appearAtStep <= openStep.step
+        ? ("OPEN" as const)
+        : ("PROGRAMMED" as const);
+
+    const deal = await tx.deal.create({
+      data: {
+        sessionId,
+        name: readyDeal.name,
+        beneficiary: readyDeal.beneficiary ?? "",
+        activityDescription: readyDeal.descriptionActivity ?? "",
+        assetDescription: readyDeal.descriptionEquipment ?? "",
+        type: readyDeal.productType,
+        isCoupDeCoeur: readyDeal.favourite,
+        credibilityNote: readyDeal.credibilityNote,
+        riskProfile:
+          readyDeal.riskLevel === "A" || readyDeal.riskLevel === "B" || readyDeal.riskLevel === "C"
+            ? readyDeal.riskLevel
+            : ("B" as const),
+        targetAmountCents,
+        partPerSubscriberCents: standardPartCents(targetAmountCents),
+        expectedTriPercent,
+        durationMonths: readyDeal.durationMonths,
+        appearAtStep: readyDeal.appearAtStep,
+        status,
+        // Traçabilité de la copie (spec §7) : quelle ReadyDeal, et
+        // sa région (ciblage géographique du club).
+        readyDealId,
+        region: readyDeal.region,
+      },
+    });
+    await tx.scheduleEntry.createMany({
+      data: schedule.map((entry) => ({ ...entry, dealId: deal.id })),
+    });
+    if (events.length > 0) {
+      await tx.gameEvent.createMany({
+        data: events.map((event) => ({
+          dealId: deal.id,
+          anchorMonth: event.anchorMonth,
+          type: event.type,
+          label: event.label,
+          transformation: event.transformation,
+          transformationParam: event.transformationParam,
+        })),
+      });
+    }
+  });
+
+  await bumpRevision(sessionId);
+  revalidatePath("/animation/affaires");
+  revalidatePath("/animation");
+  revalidatePath("/");
+}
+
+// Région administrative du club (brique G2, spec §5, arbitrage
+// D-G3) : saisie par l'animateur sur l'écran Affaires ; elle pilote
+// le tri du stock (région du club d'abord), le badge doré et les
+// filtres région. Pas de bump de révision : la région ne change
+// aucune donnée du jeu côté joueur (D-G2 : stock invisible FO).
+export async function setClubRegionAction(
+  sessionId: string,
+  formData: FormData
+): Promise<void> {
+  await requireAnimatorSessionId();
+
+  const formRegion = formData.get("region");
+  const trimmed =
+    typeof formRegion === "string" ? formRegion.trim() : "";
+  if (trimmed !== "" && !(ADMIN_REGIONS as readonly string[]).includes(trimmed)) {
+    throw new Error("Région administrative inconnue.");
+  }
+
+  const clubSession = await prisma.clubSession.findUnique({
+    where: { id: sessionId },
+    select: { id: true },
+  });
+  if (!clubSession) {
+    throw new Error("Club introuvable.");
+  }
+
+  await prisma.clubSession.update({
+    where: { id: sessionId },
+    data: { region: trimmed === "" ? null : trimmed },
   });
 
   revalidatePath("/animation/affaires");

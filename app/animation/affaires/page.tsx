@@ -4,23 +4,45 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { maxSubscribers } from "@/lib/engine/projection";
+import {
+  ADMIN_REGIONS,
+  filterReadyDeals,
+  regionChips,
+  sortReadyDeals,
+} from "@/lib/readyDeals";
 
 import BoShell from "@/components/animation/BoShell";
 import BoTabs from "@/components/animation/BoTabs";
 
 import { revealEventAction } from "../actions";
-import { forceCloseDealAction, reopenDealAction } from "./actions";
-import { importClubDealsToStockAction } from "./actions-stock";
+import {
+  importClubDealsToStockAction,
+  setClubRegionAction,
+  simulateReadyDealAction,
+} from "./actions-stock";
 import PendingButton from "@/components/PendingButton";
 
-// Vue « Affaires » du backoffice animateur (maquette BO-9, spec
-// §4.3), disposition fidèle à la maquette : toutes les affaires
-// côte à côte — nom + coup de cœur surligné, badge de type (vert
-// crédit-bail, bleu capital/participatif), note sur fond sombre,
-// apparition, jauge de souscription, statut en couleur, scénario et
-// bouton « révéler l'événement suivant ». Le moteur propose,
-// l'animateur dispose : les encadrés du bas donnent le calendrier
-// d'apparition, le risque du club et l'état du coup de cœur.
+// Vue « Affaires » v2 (maquette BO-9 v2, spec §6.2, brique G2) :
+// fusion de l'ancien onglet Affaires et de l'esprit Éditeur. DEUX
+// PANNEAUX À CODES COULEURS côte à côte :
+//   - à gauche, le STOCK GLOBAL des affaires prêtes à simuler
+//     (arrivées du back-office Zoho, alimentées d'essai par l'import
+//     d'essai G1) : conteneur ORANGE = NOUVELLE, édition obligatoire
+//     avant simulation (garde R1 : pas d'édition, pas de
+//     simulation) ; conteneur VERT = PRÊTE, simulable dans le club
+//     sélectionné ;
+//   - à droite, les affaires SIMULÉES du club sélectionné, par
+//     ordre d'apparition (S10r), jauge de souscription, seule
+//     « Révéler l'événement suivant » reste un bouton rapide.
+// Sélecteur de club en tête (une session = un club, spec §3.4 :
+// une même PRÊTE est simulable dans plusieurs clubs), bandeau de
+// synthèse, filtres région et badge doré « région du club »
+// (ciblage géographique, spec §5, arbitrage D-G3 : régions
+// administratives). L'édition en pop-up bloquante arrive en G3
+// (BO-10 v2) : les boutons Éditer pointent dessus, les actions
+// restantes (Dupliquer, clôture, réouverture) seront centralisées
+// dedans — l'onglet Éditeur historique reste accessible en
+// attendant.
 
 const TYPE_BADGES: Record<string, { label: string; cls: string }> = {
   CREDIT_BAIL: { label: "Crédit-bail", cls: "b-cb" },
@@ -28,35 +50,33 @@ const TYPE_BADGES: Record<string, { label: string; cls: string }> = {
   PRET_PARTICIPATIF: { label: "Participatif", cls: "b-cap" },
 };
 
-interface LigneAffaire {
-  id: string;
-  nom: string;
-  isCoupDeCoeur: boolean;
-  type: string;
-  note: number;
-  // Passe S10r : jalon d'apparition — critère de TRI de la liste
-  // (ordre d'apparition, premières affaires en haut).
-  appearAtStep: number;
-  apparition: string;
-  nbSouscriptions: number;
-  capacite: number;
-  jaugePct: number | null;
-  statut: string;
-  statutCls: string;
-  programmee: boolean;
-  // Retour Olivier 04/12 : une affaire OUVERTE sans position ni
-  // écriture de trésorerie reste éditable (affaires de départ après
-  // un reset) ; dès qu'un joueur souscrit, l'édition se ferme.
-  editable: boolean;
-  // Passe S10l : clôture forcée par l'animateur (affaire ouverte →
-  // fermée à son niveau actuel) et réouverture d'une clôturée sous
-  // 100 % tant que le jalon n'est pas validé.
-  fermable: boolean;
-  reouvrable: boolean;
-  nextEvent: { id: string; label: string; etape: number } | null;
+function typeBadge(type: string) {
+  const badge = TYPE_BADGES[type] ?? { label: type, cls: "b-cb" };
+  return <span className={`badge ${badge.cls}`}>{badge.label}</span>;
 }
 
-export default async function AffairesPage() {
+// Date courte « JJ/MM » pour les lignes du stock.
+function dateCourte(date: Date): string {
+  return date.toLocaleDateString("fr-FR", {
+    day: "2-digit",
+    month: "2-digit",
+  });
+}
+
+// Montant lisible en k€ (arrondi) pour les lignes du stock.
+function montantK(cents: number | null): string {
+  if (cents === null) return "montant à définir";
+  return `${Math.round(cents / 100_000)} k€`;
+}
+
+export default async function AffairesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    club?: string;
+    region?: string;
+  }>;
+}) {
   const session = await auth();
   if (!session?.user?.sessionId) {
     redirect("/login");
@@ -65,39 +85,80 @@ export default async function AffairesPage() {
   if (role !== "ANIMATOR" && role !== "ADMIN") {
     redirect("/");
   }
+  const mySessionId = session.user.sessionId;
 
-  const clubSession = await prisma.clubSession.findUnique({
-    where: { id: session.user.sessionId },
-    include: {
-      sessionSteps: true,
-      deals: {
-        include: {
-          events: true,
-          positions: {
-            select: { membershipId: true, investedCents: true },
+  const params = await searchParams;
+  // Club sélectionné dans le sélecteur (défaut : le club de
+  // l'animateur connecté).
+  const selectedId =
+    typeof params.club === "string" && params.club !== ""
+      ? params.club
+      : mySessionId;
+  const regionFilter =
+    typeof params.region === "string" && params.region !== ""
+      ? params.region
+      : "all";
+
+  const [clubs, stock, clubSession] = await Promise.all([
+    prisma.clubSession.findMany({
+      select: { id: true, name: true, region: true },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.readyDeal.findMany({ orderBy: { pushedAt: "desc" } }),
+    prisma.clubSession.findUnique({
+      where: { id: selectedId },
+      include: {
+        sessionSteps: true,
+        deals: {
+          include: {
+            events: true,
+            positions: {
+              select: { membershipId: true, investedCents: true },
+            },
+            cashTransactions: { select: { id: true } },
           },
-          cashTransactions: { select: { id: true } },
         },
       },
-    },
-  });
+    }),
+  ]);
   if (!clubSession) {
     redirect("/login");
   }
 
-  const duration = clubSession.stepDurationMonths;
-  const currentStep =
-    clubSession.sessionSteps
-      .filter((step) => step.status === "OPEN")
-      .sort((a, b) => a.step - b.step)[0] ?? null;
+  const selectedClub = clubs.find((club) => club.id === selectedId) ?? null;
+  const clubRegion = selectedClub?.region ?? null;
 
-  const lignes: LigneAffaire[] = clubSession.deals.map((deal) => {
+  // ----- Bandeau de synthèse : stock + club sélectionné -----
+  const stockTotal = stock.length;
+  const stockNew = stock.filter((deal) => deal.status === "NEW").length;
+  const stockReady = stockTotal - stockNew;
+
+  const duration = clubSession.stepDurationMonths;
+
+  // ----- Lignes du panneau simulées (même logique que l'ancienne
+  // vue : statuts, jauge, apparition S10r, prochain événement,
+  // lecture seule dès engagement R4) -----
+  interface LigneSim {
+    id: string;
+    nom: string;
+    isCoupDeCoeur: boolean;
+    type: string;
+    note: number;
+    appearAtStep: number;
+    apparition: string;
+    statut: string;
+    statutCls: string;
+    jaugePct: number | null;
+    nbJoueurs: number;
+    engagee: boolean;
+    nextEvent: { id: string; label: string; etape: number } | null;
+  }
+
+  const lignesSim: LigneSim[] = clubSession.deals.map((deal) => {
     const nextEvents = deal.events
       .filter((event) => !event.isRevealed)
       .sort((a, b) => a.anchorMonth - b.anchorMonth);
-    const nbSouscriptions = deal.positions.length;
-    // Complétion en pourcentage du montant cible (règle S10a) :
-    // cumul des souscriptions des joueurs.
+    const nbJoueurs = deal.positions.length;
     const souscritCents = deal.positions.reduce(
       (sum, position) => sum + position.investedCents,
       0
@@ -107,8 +168,6 @@ export default async function AffairesPage() {
       deal.partPerSubscriberCents
     );
 
-    // Apparition au catalogue : départ, entrante au jalon courant,
-    // ou programmée à un jalon futur.
     const apparition =
       deal.appearAtStep === 0
         ? "départ"
@@ -116,16 +175,11 @@ export default async function AffairesPage() {
           ? `É${deal.appearAtStep + 1} (programmée)`
           : `É${deal.appearAtStep + 1} (entrante)`;
 
-    // Statut lisible (maquette : texte coloré, sans pastille) : une
-    // affaire avec des événements non révélés vit un scénario ; une
-    // close qui garde des événements non révélés passe « en suivi ».
-    // Une close SOUS 100 % a été clôturée de force par l'animateur
-    // (passe S10l) : elle l'affiche.
     let statut: string;
     let statutCls: string;
     if (deal.status === "PROGRAMMED") {
       statut = "programmée";
-      statutCls = "st-neutral";
+      statutCls = "chip-prog";
     } else if (deal.status === "CLOSED") {
       statut =
         souscritCents < deal.targetAmountCents
@@ -137,14 +191,20 @@ export default async function AffairesPage() {
           : nextEvents.length > 0
             ? "close · suivi"
             : "close";
-      statutCls = "st-neutral";
+      statutCls = "chip-close";
     } else if (nextEvents.length > 0) {
       statut = "scénario en cours";
-      statutCls = "st-scen";
+      statutCls = "chip-scen";
     } else {
       statut = "ouverte";
-      statutCls = "st-open";
+      statutCls = "chip-open";
     }
+
+    const editable =
+      deal.status === "PROGRAMMED" ||
+      (deal.status === "OPEN" &&
+        deal.positions.length === 0 &&
+        deal.cashTransactions.length === 0);
 
     return {
       id: deal.id,
@@ -154,8 +214,8 @@ export default async function AffairesPage() {
       note: deal.credibilityNote,
       appearAtStep: deal.appearAtStep,
       apparition,
-      nbSouscriptions,
-      capacite,
+      statut,
+      statutCls,
       jaugePct:
         deal.status === "PROGRAMMED" || capacite === 0
           ? null
@@ -163,17 +223,8 @@ export default async function AffairesPage() {
               100,
               Math.round((souscritCents / deal.targetAmountCents) * 100)
             ),
-      statut,
-      statutCls,
-      programmee: deal.status === "PROGRAMMED",
-      editable:
-        deal.status === "PROGRAMMED" ||
-        (deal.status === "OPEN" &&
-          deal.positions.length === 0 &&
-          deal.cashTransactions.length === 0),
-      fermable: deal.status === "OPEN",
-      reouvrable:
-        deal.status === "CLOSED" && souscritCents < deal.targetAmountCents,
+      nbJoueurs,
+      engagee: !editable,
       nextEvent: nextEvents[0]
         ? {
             id: nextEvents[0].id,
@@ -184,326 +235,319 @@ export default async function AffairesPage() {
     };
   });
 
-  // Passe S10r (retour Olivier, 01/12) : les affaires sont
-  // classées par ORDRE D'APPARITION — celles qui apparaissent en
-  // premier EN HAUT de la liste, défilement vers les dernières en
-  // bas. C'est l'ordre du déroulé de la partie qui compte, pas la
-  // note (la liste est appelée à s'allonger : conteneur à hauteur
-  // bornée). À jalon d'apparition égal, par nom.
-  lignes.sort((a, b) => {
+  // S10r : tri par ordre d'apparition (le déroulé de la partie),
+  // puis par nom.
+  lignesSim.sort((a, b) => {
     if (a.appearAtStep !== b.appearAtStep) {
       return a.appearAtStep - b.appearAtStep;
     }
     return a.nom.localeCompare(b.nom);
   });
 
-  // Calendrier d'apparition : une ligne par jalon d'arrivée.
-  const parApparition = new Map<number, string[]>();
-  for (const deal of clubSession.deals) {
-    const list = parApparition.get(deal.appearAtStep) ?? [];
-    list.push(deal.name);
-    parApparition.set(deal.appearAtStep, list);
-  }
-  const lignesCalendrier: string[] = [];
-  const auDepart = parApparition.get(0) ?? [];
-  if (auDepart.length > 0) {
-    const coupDeCoeurDepart = clubSession.deals.some(
-      (deal) => deal.appearAtStep === 0 && deal.isCoupDeCoeur
-    );
-    lignesCalendrier.push(
-      `Départ : ${auDepart.length} affaire${auDepart.length > 1 ? "s" : ""}` +
-        (coupDeCoeurDepart ? " (dont coup de cœur)" : "")
-    );
-  }
-  for (const step of [...parApparition.keys()]
-    .filter((step) => step > 0)
-    .sort((a, b) => a - b)) {
-    const noms = parApparition.get(step) ?? [];
-    lignesCalendrier.push(
-      `É${step + 1} : ${noms.length} entrante${noms.length > 1 ? "s" : ""} (${noms.join(", ")})`
-    );
-  }
+  const clubOuvertes = lignesSim.filter((l) => l.statut === "ouverte").length;
+  const clubScen = lignesSim.filter((l) => l.statut === "scénario en cours").length;
+  const clubCloses = lignesSim.filter((l) => l.statut.startsWith("close")).length;
 
-  // Risque du club : répartition des souscriptions par type de
-  // produit, et concentration des joueurs sur une même affaire.
-  const souscritParType = new Map<string, number>();
-  let totalSouscrit = 0;
-  const joueursParAffaire = new Map<string, { nom: string; joueurs: number }>();
-  for (const deal of clubSession.deals) {
-    for (const position of deal.positions) {
-      souscritParType.set(deal.type, (souscritParType.get(deal.type) ?? 0) + 1);
-      totalSouscrit += 1;
-    }
-    if (deal.positions.length > 0) {
-      const nb = new Set(deal.positions.map((p) => p.membershipId)).size;
-      joueursParAffaire.set(deal.id, { nom: deal.name, joueurs: nb });
-    }
-  }
-  const repartition =
-    totalSouscrit === 0
-      ? null
-      : [...souscritParType.entries()]
-          .sort((a, b) => b[1] - a[1])
-          .map(([type, count]) => {
-            const pct = Math.round((count / totalSouscrit) * 100);
-            return `${pct} % ${(TYPE_BADGES[type]?.label ?? type).toLowerCase()}`;
-          })
-          .join(" · ");
-  const concentration = [...joueursParAffaire.values()].sort(
-    (a, b) => b.joueurs - a.joueurs
-  )[0];
+  // ----- Stock : filtres région, tri région du club puis note -----
+  const chips = regionChips(stock, clubRegion);
+  const filteredStock = sortReadyDeals(
+    filterReadyDeals(stock, regionFilter, clubRegion),
+    clubRegion
+  );
 
-  // Coup de cœur : état de la vedette de la session (complétion en %,
-  // règle S10a).
-  const coupDeCoeur = clubSession.deals.find((deal) => deal.isCoupDeCoeur);
-  const coupDeCoeurJauge = coupDeCoeur
-    ? `${Math.min(
-        100,
-        Math.round(
-          (coupDeCoeur.positions.reduce(
-            (sum, position) => sum + position.investedCents,
-            0
-          ) /
-            coupDeCoeur.targetAmountCents) *
-            100
-        )
-      )} %`
-    : null;
+  // ----- Région du club non définie : formulaire de saisie (spec
+  // §5, la région pilote tri, badge doré et filtres) -----
+  const clubSansRegion = selectedClub !== null && clubRegion === null;
 
   return (
     <main className="anim-page bo-host">
-      <BoShell
-        subtitle={`Vue Affaires — ${
-          currentStep
-            ? `étape ${currentStep.step + 1}/5`
-            : "partie terminée"
-        }`}
-        actions={
-          <>
-            {/* Import d'essai (brique G1, jetable en attendant le push
-                Zoho du chantier 1) : copie les affaires du club courant
-                vers le stock, 2-3 laissées NOUVELLES. L'écran Affaires
-                v2 (brique G2) reprendra ce bouton dans son bandeau. */}
+      <BoShell subtitle="Vue Affaires — stock & club">
+        <BoTabs active="affaires" />
+
+        {/* Sélecteur de club (une session = un club) + bandeau de
+            synthèse + import d'essai jetable (G1). */}
+        <div className="clubbar">
+          <span className="clubbar-label">CLUB ANIMÉ</span>
+          <form method="get" action="/animation/affaires" className="clubbar-form">
+            <select name="club" defaultValue={selectedId}>
+              {clubs.map((club) => (
+                <option key={club.id} value={club.id}>
+                  {club.name}
+                  {club.region ? ` — ${club.region}` : ""}
+                </option>
+              ))}
+            </select>
+            <button type="submit" className="bo-btn ghost small">
+              Afficher
+            </button>
+          </form>
+          <div className="synth">
+            <span className="s-pill s-stock">Stock : {stockTotal} affaire{stockTotal > 1 ? "s" : ""}</span>
+            {stockNew > 0 ? (
+              <span className="s-pill s-new">
+                {stockNew} nouvelle{stockNew > 1 ? "s" : ""} à éditer
+              </span>
+            ) : null}
+            {stockReady > 0 ? (
+              <span className="s-pill s-ok">{stockReady} prête{stockReady > 1 ? "s" : ""}</span>
+            ) : null}
+            <span className="s-pill s-stock">
+              Club : {lignesSim.length} simulée{lignesSim.length > 1 ? "s" : ""}
+              {clubOuvertes > 0 ? ` · ${clubOuvertes} ouverte${clubOuvertes > 1 ? "s" : ""}` : ""}
+              {clubScen > 0 ? ` · ${clubScen} scénario` : ""}
+              {clubCloses > 0 ? ` · ${clubCloses} close${clubCloses > 1 ? "s" : ""}` : ""}
+            </span>
             <form action={importClubDealsToStockAction}>
               <PendingButton
                 type="submit"
                 className="bo-btn ghost small"
-                title="Copier les affaires du club courant vers le stock d'affaires prêtes à simuler (outil d'essai). Les affaires déjà présentes au stock ne sont pas dupliquées."
+                title="Outil d'essai jetable : copier les affaires de VOTRE club vers le stock (les affaires déjà présentes ne sont pas dupliquées). Le flux Zoho (chantier 1) prendra le relais en mode actif."
               >
                 Importer les affaires du club
               </PendingButton>
             </form>
-            <Link href="/animation/affaires/editeur" className="bo-btn small">
-              + Nouvelle affaire
-            </Link>
-          </>
-        }
-      >
-        <BoTabs active="affaires" />
+          </div>
+        </div>
 
-        {lignes.length === 0 ? (
-          <p className="muted" style={{ margin: 0 }}>
-            Aucune affaire au catalogue : le bouton « + Nouvelle affaire »
-            ouvre l&apos;éditeur pour en spécifier une.
-          </p>
-        ) : (
-          // Passe S10r : la liste s'allongera au fil des affaires —
-          // conteneur à hauteur bornée, l'en-tête reste visible en
-          // collant pendant le défilement.
-          <div className="bo-deals-wrap">
-            <table className="fin-table bo-table">
-              <thead>
-                <tr>
-                  <th>Affaire</th>
-                  <th>Type</th>
-                  <th className="r">Note</th>
-                  <th>Apparition</th>
-                  <th>Jauge</th>
-                  <th>Statut</th>
-                  <th>Scénario</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {lignes.map((ligne) => (
-                <tr
+        {clubSansRegion ? (
+          <div className="region-set">
+            <span>
+              ⚠ Région du club non définie — elle pilote le tri du stock
+              (région du club d&apos;abord), le badge doré et les filtres
+              région :
+            </span>
+            <form action={setClubRegionAction.bind(null, selectedId)}>
+              <select name="region" defaultValue="">
+                <option value="">— choisir une région —</option>
+                {ADMIN_REGIONS.map((region) => (
+                  <option key={region} value={region}>
+                    {region}
+                  </option>
+                ))}
+              </select>
+              <PendingButton type="submit" className="bo-btn small">
+                Enregistrer la région du club
+              </PendingButton>
+            </form>
+          </div>
+        ) : null}
+
+        <div className="bo9-grid">
+          {/* ============ PANNEAU 1 : STOCK GLOBAL ============ */}
+          <section className="panel">
+            <div className="panel-t">
+              <h3>Affaires prêtes à simuler</h3>
+              <span className="cnt">stock global · {stockTotal}</span>
+            </div>
+            {stockTotal > 0 ? (
+              <div className="filters">
+                {chips.map((chip) => (
+                  <Link
+                    key={chip.key}
+                    href={`/animation/affaires?club=${selectedId}&region=${encodeURIComponent(chip.key)}`}
+                    className={`fchip${chip.gold ? " gold" : ""}${chip.key === regionFilter ? " cur" : ""}`}
+                  >
+                    {chip.label}
+                  </Link>
+                ))}
+              </div>
+            ) : null}
+            <div className="legende">
+              <span className="lg">
+                <span className="sw new"></span> nouvelle · à éditer (non
+                simulable)
+              </span>
+              <span className="lg">
+                <span className="sw ok"></span> prête · simulable
+              </span>
+            </div>
+
+            {stockTotal === 0 ? (
+              <p className="muted" style={{ margin: "6px 0 10px" }}>
+                Le stock est vide : cliquez sur « Importer les affaires du
+                club » pour l&apos;alimenter d&apos;essai. En mode actif, le
+                back-office Affaires Zoho y poussera ses affaires
+                directement.
+              </p>
+            ) : filteredStock.length === 0 ? (
+              <p className="muted" style={{ margin: "6px 0 10px" }}>
+                Aucune affaire dans ce filtre.
+              </p>
+            ) : (
+              filteredStock.map((deal) => {
+                const isNew = deal.status === "NEW";
+                return (
+                  <div
+                    key={deal.id}
+                    className={`rdy ${isNew ? "new" : "ok"}`}
+                    title="Cliquer pour éditer en pop-up (brique G3) : carte d'identité, calibrage, échéancier et script d'événements."
+                  >
+                    <div className="note">{deal.credibilityNote ?? "–"}</div>
+                    <div>
+                      <div className="t">
+                        {deal.name}
+                        {deal.productType ? typeBadge(deal.productType) : null}
+                        {deal.favourite ? (
+                          <span className="badge b-coup">★ coup de cœur</span>
+                        ) : null}
+                        {clubRegion !== null && deal.region === clubRegion ? (
+                          <span className="badge b-region">★ région du club</span>
+                        ) : null}
+                      </div>
+                      <div className="s">
+                        {deal.region ?? "région inconnue"}
+                        {" · "}
+                        {isNew
+                          ? `arrivée Zoho le ${dateCourte(deal.pushedAt)}`
+                          : `éditée le ${dateCourte(deal.editedAt ?? deal.pushedAt)}`}
+                        {deal.beneficiary ? ` · bénéficiaire : ${deal.beneficiary}` : ""}
+                        <br />
+                        {montantK(deal.targetAmountCents)}
+                        {deal.durationMonths !== null ? ` · ${deal.durationMonths} mois` : ""}
+                        {deal.targetIrr !== null ? ` · TRI ${deal.targetIrr} %` : ""}
+                        {isNew ? " · échéancier à créer à l'édition" : ""}
+                      </div>
+                    </div>
+                    <div className="side">
+                      {isNew ? (
+                        <span className="pill-new">NOUVELLE · à éditer</span>
+                      ) : (
+                        <span className="pill-ok">PRÊTE · simulable</span>
+                      )}
+                      <div className="acts">
+                        <button
+                          type="button"
+                          className="bo-btn ghost small"
+                          disabled
+                          title="L'édition en pop-up bloquante arrive avec la brique G3."
+                        >
+                          Éditer
+                        </button>
+                        {isNew ? (
+                          <button
+                            type="button"
+                            className="bo-btn small"
+                            disabled
+                            title="Garde R1 — pas d'édition, pas de simulation : éditez et enregistrez l'affaire avant de la simuler."
+                          >
+                            Simuler dans ce club
+                          </button>
+                        ) : (
+                          <form
+                            action={simulateReadyDealAction.bind(
+                              null,
+                              deal.id,
+                              selectedId
+                            )}
+                          >
+                            <PendingButton
+                              type="submit"
+                              className="bo-btn small"
+                              title="Créer une copie de cette affaire dans le club sélectionné : échéancier standard régénéré par le moteur, script d'événements recopié."
+                            >
+                              Simuler dans ce club
+                            </PendingButton>
+                          </form>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+            {stockTotal > 8 ? (
+              <div className="more">
+                Les affaires du stock restent toutes visibles ici en v2 —
+                le panneau s&apos;allonge avec le stock.
+              </div>
+            ) : null}
+          </section>
+
+          {/* ============ PANNEAU 2 : SIMULÉES DU CLUB ============ */}
+          <section className="panel">
+            <div className="panel-t">
+              <h3>Affaires simulées — {clubSession.name}</h3>
+              <span className="cnt">tri : ordre d&apos;apparition</span>
+            </div>
+            <div className="legende">
+              <span className="lg">
+                <span className="sw sim"></span> clic = éditer en pop-up
+              </span>
+              <span className="lg">
+                <span className="lockchip">engagée = lecture seule</span>
+              </span>
+            </div>
+
+            {lignesSim.length === 0 ? (
+              <p className="muted" style={{ margin: "6px 0 10px" }}>
+                Aucune affaire simulée dans ce club : simulez une affaire
+                PRÊTE du stock (panneau de gauche).
+              </p>
+            ) : (
+              lignesSim.map((ligne) => (
+                <div
                   key={ligne.id}
-                  className={
-                    ligne.isCoupDeCoeur
-                      ? "tr-cc"
-                      : ligne.programmee
-                        ? "tr-prog"
-                        : undefined
-                  }
+                  className={`sim${ligne.statut === "programmée" ? " prog" : ""}`}
+                  title="Cliquer pour éditer en pop-up (brique G3) ; une affaire engagée s'ouvrira en lecture seule : le journal des joueurs fait foi."
                 >
-                  <td>
-                    <Link href={`/affaires/${ligne.id}`}>
-                      <b>{ligne.nom}</b>
+                  <div className="note">{ligne.note}</div>
+                  <div>
+                    <div className="t">
+                      {ligne.nom}
+                      {typeBadge(ligne.type)}
                       {ligne.isCoupDeCoeur ? (
                         <span className="badge b-coup">★ coup de cœur</span>
                       ) : null}
-                    </Link>
-                  </td>
-                  <td>
-                    <span
-                      className={`badge ${(TYPE_BADGES[ligne.type] ?? { cls: "b-cb" }).cls}`}
-                    >
-                      {(TYPE_BADGES[ligne.type] ?? { label: ligne.type }).label}
-                    </span>
-                  </td>
-                  <td className="r">
-                    <span className="b-note">{ligne.note}</span>
-                  </td>
-                  <td>
-                    {ligne.apparition.startsWith("départ") ? (
-                      ligne.apparition
-                    ) : (
-                      <b>{ligne.apparition}</b>
-                    )}
-                  </td>
-                  <td>
+                    </div>
+                    <div className="s">
+                      <span>
+                        apparition : <b>{ligne.apparition}</b>
+                      </span>
+                      <span>
+                        {ligne.nextEvent
+                          ? `É${ligne.nextEvent.etape} : ${ligne.nextEvent.label}`
+                          : "nominal"}
+                      </span>
+                      {ligne.engagee ? (
+                        <span className="lockchip">
+                          engagée · lecture seule
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="side">
+                    <span className={ligne.statutCls}>{ligne.statut}</span>
                     {ligne.jaugePct === null ? (
-                      <span className="neutral">—</span>
+                      <span className="jw muted">
+                        apparaît au catalogue à É{ligne.appearAtStep + 1}
+                      </span>
                     ) : (
                       <span className="jauge-cell">
-                        <span
-                          className={`jauge ${ligne.jaugePct >= 100 ? "full" : ""}`}
-                        >
+                        <span className={`jauge${ligne.jaugePct >= 100 ? " full" : ""}`}>
                           <i style={{ width: `${Math.min(ligne.jaugePct, 100)}%` }}></i>
                         </span>
-                        {ligne.jaugePct} %
+                        {ligne.jaugePct} % · {ligne.nbJoueurs} joueur
+                        {ligne.nbJoueurs > 1 ? "s" : ""}
                       </span>
                     )}
-                  </td>
-                  <td className={ligne.statutCls}>
-                    {ligne.statutCls === "st-scen" ? <b>{ligne.statut}</b> : ligne.statut}
-                  </td>
-                  <td>
-                    {ligne.nextEvent ? (
-                      `É${ligne.nextEvent.etape} : ${ligne.nextEvent.label}`
-                    ) : (
-                      <span className="neutral">nominal</span>
-                    )}
-                  </td>
-                  <td>
-                    {ligne.nextEvent ? (
-                      <form
-                        action={revealEventAction.bind(null, ligne.nextEvent.id)}
-                      >
-                        <PendingButton type="submit" className="bo-btn ghost small">
+                    {ligne.nextEvent && selectedId === mySessionId ? (
+                      <form action={revealEventAction.bind(null, ligne.nextEvent.id)}>
+                        <PendingButton
+                          type="submit"
+                          className="bo-btn ghost small"
+                          title="Révéler l'événement suivant de cette affaire au catalogue des joueurs (maîtrise du suspense)."
+                        >
                           Révéler l&apos;événement suivant
                         </PendingButton>
                       </form>
                     ) : null}
-                    {ligne.editable ? (
-                      <Link
-                        href={`/animation/affaires/editeur?id=${ligne.id}`}
-                        className="bo-btn ghost small"
-                        title="Modifier cette affaire tant qu'aucun joueur n'y a pris position : calibrage, échéancier et script regénérés."
-                      >
-                        Éditer
-                      </Link>
-                    ) : (
-                      <button
-                        type="button"
-                        className="bo-btn ghost small"
-                        disabled
-                        title="Seule une affaire sans souscription vivante peut être éditée : des joueurs ont déjà pris position sur celle-ci."
-                      >
-                        Éditer
-                      </button>
-                    )}
-                    <Link
-                      href={`/animation/affaires/editeur?duplicate=${ligne.id}`}
-                      className="bo-btn ghost small"
-                      title="Créer une copie préremplie de cette affaire, à renommer et ajuster."
-                    >
-                      Dupliquer
-                    </Link>
-                    {ligne.fermable ? (
-                      <form action={forceCloseDealAction.bind(null, ligne.id)}>
-                        <PendingButton
-                          type="submit"
-                          className="bo-btn ghost small"
-                          title="Fermer l'affaire à son niveau actuel : plus aucune souscription, les positions gardent leurs droits."
-                        >
-                          Forcer la clôture
-                        </PendingButton>
-                      </form>
-                    ) : null}
-                    {ligne.reouvrable ? (
-                      <form action={reopenDealAction.bind(null, ligne.id)}>
-                        <PendingButton
-                          type="submit"
-                          className="bo-btn ghost small"
-                          title="Remettre l'affaire au catalogue : les joueurs peuvent à nouveau la compléter."
-                        >
-                          Rouvrir l&apos;affaire
-                        </PendingButton>
-                      </form>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            </table>
-          </div>
-        )}
-
-        <div className="bo3">
-          <section className="card">
-            <h2 className="card-t">Calendrier d&apos;apparition</h2>
-            <div className="bo-lines">
-              {lignesCalendrier.length === 0 ? (
-                <span className="muted">Aucune affaire au catalogue.</span>
-              ) : (
-                lignesCalendrier.map((texte) => <div key={texte}>{texte}</div>)
-              )}
-              <span className="muted small">
-                Paramétrable par l&apos;étape d&apos;apparition dans
-                l&apos;éditeur d&apos;affaires.
-              </span>
-            </div>
-          </section>
-
-          <section className="card">
-            <h2 className="card-t">Risque du club</h2>
-            <div className="bo-lines">
-              {repartition ? (
-                <div>Répartition souscrite : {repartition}</div>
-              ) : (
-                <span className="muted">Aucune souscription pour l&apos;instant.</span>
-              )}
-              {concentration && concentration.joueurs >= 4 ? (
-                <div className="st warn">
-                  <i></i>
-                  Alerte : {concentration.joueurs} joueurs concentrés sur{" "}
-                  {concentration.nom}
+                  </div>
                 </div>
-              ) : concentration ? (
-                <div className="muted small">
-                  Concentration max : {concentration.joueurs} joueur
-                  {concentration.joueurs > 1 ? "s" : ""} sur {concentration.nom}
-                </div>
-              ) : null}
-            </div>
-          </section>
-
-          <section className="card">
-            <h2 className="card-t">Coup de cœur</h2>
-            <div className="bo-lines">
-              {coupDeCoeur && coupDeCoeurJauge ? (
-                <div>
-                  {coupDeCoeur.name} à {coupDeCoeurJauge} :{" "}
-                  {coupDeCoeur.status === "CLOSED"
-                    ? "affaire close, l'annonce est prête pour la projection."
-                    : "si l'affaire close pendant la pause, l'annonce est prête pour la projection."}
-                </div>
-              ) : (
-                <span className="muted">
-                  Aucun coup de cœur désigné pour cette session.
-                </span>
-              )}
+              ))
+            )}
+            <div className="more">
+              Une même affaire PRÊTE du stock peut être simulée dans
+              plusieurs clubs : une copie indépendante par session.
             </div>
           </section>
         </div>
