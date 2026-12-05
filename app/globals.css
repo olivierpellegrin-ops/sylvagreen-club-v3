@@ -3639,3 +3639,330 @@ button.sg-pending:disabled {
     animation: none;
   }
 }
+
+/* ==========================================================================
+   BO-9 v2 — Vue Affaires : stock d'affaires prêtes à simuler + simulées
+   du club (brique G2, maquette « BO v2 gestion des affaires », spec
+   §6.2). Sélecteur de club, bandeau de synthèse, filtres région, et
+   conteneurs rectangulaires à codes couleurs : orange = NOUVELLE (à
+   éditer avant simulation, garde R1), vert clair = PRÊTE (simulable) ;
+   badge doré « région du club » (ciblage géographique, spec §5).
+   ========================================================================== */
+.clubbar {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  background: #fff;
+  border: 1.5px solid var(--sg-border);
+  border-radius: 12px;
+  padding: 11px 16px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.clubbar .clubbar-label {
+  font-size: 12.5px;
+  color: var(--sg-muted);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+.clubbar-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.clubbar select,
+.region-set select {
+  border-radius: 9px;
+  border: 1.5px solid var(--sg-green);
+  background: var(--sg-green-light);
+  color: var(--sg-green-dark);
+  font-weight: 700;
+  font-size: 13.5px;
+  padding: 8px 12px;
+  max-width: 420px;
+}
+.synth {
+  margin-left: auto;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.s-pill {
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 20px;
+  padding: 5px 13px;
+  white-space: nowrap;
+}
+.s-stock {
+  background: var(--sg-panel);
+  color: #334155;
+}
+.s-new {
+  background: #fff7ed;
+  color: #c2410c;
+  border: 1.5px solid var(--sg-orange);
+}
+.s-ok {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1.5px solid #16a34a;
+}
+.region-set {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  background: #fdf3d7;
+  border: 1.5px solid #e9d8a6;
+  border-radius: 12px;
+  font-size: 12.5px;
+  color: #92400e;
+}
+.region-set form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.bo9-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .bo9-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.panel {
+  background: #fff;
+  border: 1.5px solid var(--sg-border);
+  border-radius: 12px;
+  padding: 14px 16px 10px;
+}
+.panel-t {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.panel-t h3 {
+  font-size: 13px;
+  margin: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--sg-gray);
+  font-weight: 700;
+}
+.panel-t .cnt {
+  font-size: 11.5px;
+  color: var(--sg-gray);
+}
+.filters {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.fchip {
+  font-size: 11.5px;
+  font-weight: 700;
+  border-radius: 20px;
+  padding: 4px 12px;
+  background: var(--sg-panel);
+  color: #475569;
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  text-decoration: none;
+}
+.fchip:hover {
+  border-color: var(--sg-gray);
+}
+.fchip.gold {
+  background: #fdf3d7;
+  color: var(--sg-gold);
+  border-color: #e9d8a6;
+}
+.fchip.cur {
+  background: var(--sg-slate);
+  color: var(--sg-mint);
+}
+.legende {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--sg-gray);
+  margin: 4px 0 10px;
+}
+.legende .lg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sw {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1.5px solid;
+}
+.sw.new {
+  border-color: var(--sg-orange);
+  background: #fff7ed;
+}
+.sw.ok {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+.sw.sim {
+  border-color: var(--sg-line);
+  background: #fff;
+}
+.rdy,
+.sim {
+  display: grid;
+  grid-template-columns: 46px 1fr auto;
+  gap: 12px;
+  align-items: center;
+  border-radius: 12px;
+  padding: 11px 13px;
+  margin-bottom: 9px;
+  border: 1.5px solid var(--sg-line);
+  background: #fff;
+  transition: box-shadow 0.15s;
+}
+.rdy:hover,
+.sim:hover {
+  box-shadow: 0 3px 14px rgba(15, 23, 42, 0.12);
+}
+.rdy.new {
+  border-color: var(--sg-orange);
+  background: #fff7ed;
+}
+.rdy.ok {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+.sim.prog {
+  opacity: 0.55;
+}
+.rdy .note,
+.sim .note {
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  background: var(--sg-slate);
+  color: var(--sg-mint);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 15px;
+}
+.rdy .t,
+.sim .t {
+  font-weight: 800;
+  font-size: 13.5px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.rdy .s {
+  font-size: 11.5px;
+  color: var(--sg-gray);
+  margin-top: 3px;
+  line-height: 1.5;
+}
+.sim .s {
+  font-size: 11.5px;
+  color: var(--sg-gray);
+  margin-top: 3px;
+  line-height: 1.5;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.rdy .side,
+.sim .side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.pill-new {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 20px;
+  background: #fff;
+  color: #c2410c;
+  border: 1.5px solid var(--sg-orange);
+  white-space: nowrap;
+}
+.pill-ok {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 20px;
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1.5px solid #16a34a;
+  white-space: nowrap;
+}
+.rdy .acts,
+.sim .acts {
+  display: flex;
+  gap: 6px;
+}
+.chip-open {
+  color: #16a34a;
+  font-weight: 700;
+  font-size: 11.5px;
+}
+.chip-scen {
+  color: #c2410c;
+  font-weight: 800;
+  font-size: 11.5px;
+}
+.chip-close,
+.chip-prog {
+  color: var(--sg-gray);
+  font-weight: 600;
+  font-size: 11.5px;
+}
+.lockchip {
+  font-size: 10.5px;
+  color: var(--sg-red);
+  font-weight: 700;
+}
+.jw {
+  font-size: 11px;
+  color: var(--sg-gray);
+}
+.more {
+  font-size: 12px;
+  color: var(--sg-gray);
+  text-align: center;
+  padding: 8px 0 4px;
+  border-top: 1px dashed var(--sg-line);
+  margin-top: 6px;
+  line-height: 1.5;
+}
+.badge.b-region {
+  background: #fdf3d7;
+  color: var(--sg-gold);
+  border: 1.5px solid #e9d8a6;
+  font-weight: 800;
+}
