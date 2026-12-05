@@ -222,3 +222,132 @@ export function importNewCount(total: number): number {
   if (total === 2) return 1;
   return 0;
 }
+
+// ---------------------------------------------------------------------------
+// Brique G2 (spec §5, arbitrage D-G3 acté : régions ADMINISTRATIVES) :
+// ciblage géographique du stock par club.
+// ---------------------------------------------------------------------------
+
+// Les 13 régions administratives de métropole (découpage préfectoral,
+// données Zoho fiables ; un éventuel mapping vers les zones
+// commerciales SylvaGreen Capital se fera en config, pas ici).
+export const ADMIN_REGIONS = [
+  "Auvergne-Rhône-Alpes",
+  "Bourgogne-Franche-Comté",
+  "Bretagne",
+  "Centre-Val de Loire",
+  "Corse",
+  "Grand Est",
+  "Hauts-de-France",
+  "Île-de-France",
+  "Normandie",
+  "Nouvelle-Aquitaine",
+  "Occitanie",
+  "Pays de la Loire",
+  "Provence-Alpes-Côte d'Azur",
+] as const;
+
+// Affaire du stock vue par le tri (structurel : accepte une ligne
+// Prisma ReadyDeal telle quelle).
+export interface StockSortItem {
+  id: string;
+  name: string;
+  region: string | null;
+  credibilityNote: number | null;
+}
+
+// Tri du stock (spec §5) : RÉGION DU CLUB D'ABORD (les gens du Haut
+// Beaujolais prêtent plus volontiers aux affaires proches de Lyon),
+// puis note de crédibilité DÉCROISSANTE (null en fin de liste), puis
+// nom pour départager les ex æquo. Le tri est stable sur les autres
+// champs (l'ordre d'arrivée du listing reste l'ordre de départ).
+export function sortReadyDeals<T extends StockSortItem>(
+  deals: T[],
+  clubRegion: string | null
+): T[] {
+  return [...deals].sort((a, b) => {
+    const aClub = clubRegion !== null && a.region === clubRegion ? 0 : 1;
+    const bClub = clubRegion !== null && b.region === clubRegion ? 0 : 1;
+    if (aClub !== bClub) return aClub - bClub;
+    // Note décroissante : null = pas encore notée, en fin de liste.
+    const aNote = a.credibilityNote ?? -1;
+    const bNote = b.credibilityNote ?? -1;
+    if (aNote !== bNote) return bNote - aNote;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+// Filtres région du panneau stock (maquette BO-9 v2) : « Toutes », le
+// chip DORÉ « région du club » (seulement si le club a une région),
+// un chip par région présente au stock, et « Autres » (région
+// inconnue/null). L'ordre des régions suit ADMIN_REGIONS, pas le
+// hasard des arrivées.
+export interface RegionChip {
+  // "all" | "club" | "others" | nom de région exact.
+  key: string;
+  label: string;
+  count: number;
+  gold: boolean;
+}
+
+export interface RegionFilterItem {
+  region: string | null;
+}
+
+export function regionChips<T extends RegionFilterItem>(
+  deals: T[],
+  clubRegion: string | null
+): RegionChip[] {
+  const chips: RegionChip[] = [
+    { key: "all", label: `Toutes (${deals.length})`, count: deals.length, gold: false },
+  ];
+  if (clubRegion !== null) {
+    const count = deals.filter((deal) => deal.region === clubRegion).length;
+    chips.push({
+      key: "club",
+      label: `★ Région du club (${count})`,
+      count,
+      gold: true,
+    });
+  }
+  const present = new Set(
+    deals.map((deal) => deal.region).filter((region): region is string => region !== null)
+  );
+  for (const region of ADMIN_REGIONS) {
+    if (present.has(region)) {
+      chips.push({
+        key: region,
+        label: `${region} (${deals.filter((deal) => deal.region === region).length})`,
+        count: deals.filter((deal) => deal.region === region).length,
+        gold: false,
+      });
+    }
+  }
+  const others = deals.filter((deal) => deal.region === null).length;
+  if (others > 0) {
+    chips.push({
+      key: "others",
+      label: `Autres (${others})`,
+      count: others,
+      gold: false,
+    });
+  }
+  return chips;
+}
+
+// Application du filtre sélectionné à la liste du stock.
+export function filterReadyDeals<T extends RegionFilterItem>(
+  deals: T[],
+  filter: string,
+  clubRegion: string | null
+): T[] {
+  if (filter === "all") return deals;
+  if (filter === "club") {
+    if (clubRegion === null) return deals;
+    return deals.filter((deal) => deal.region === clubRegion);
+  }
+  if (filter === "others") {
+    return deals.filter((deal) => deal.region === null);
+  }
+  return deals.filter((deal) => deal.region === filter);
+}

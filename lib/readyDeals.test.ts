@@ -1,15 +1,21 @@
 // Tests du module pur du stock tampon (brique G1, spec §8 contrat
-// d'entrée + §3 import d'essai) : validation du push, mappage vers
-// les champs ReadyDeal, mappage d'import et règle des NOUVELLES.
+// d'entrée + §3 import d'essai ; brique G2, spec §5 tri et filtres
+// région) : validation du push, mappage vers les champs ReadyDeal,
+// mappage d'import, règle des NOUVELLES, tri région du club puis
+// note décroissante, chips de filtres région.
 // Tout est pur : aucune base de données nécessaire.
 
 import { describe, expect, it } from "vitest";
 
 import {
+  ADMIN_REGIONS,
   dealToStockImport,
+  filterReadyDeals,
   gamePushSchema,
   importNewCount,
   mapGamePushToReadyDeal,
+  regionChips,
+  sortReadyDeals,
   type ImportSourceDeal,
 } from "./readyDeals";
 
@@ -243,5 +249,97 @@ describe("importNewCount (règle des NOUVELLES, spec §3)", () => {
   it("refuse un total absurde", () => {
     expect(() => importNewCount(-1)).toThrow();
     expect(() => importNewCount(2.5)).toThrow();
+  });
+});
+
+describe("ADMIN_REGIONS (arbitrage D-G3 : régions administratives)", () => {
+  it("liste les 13 régions de métropole", () => {
+    expect(ADMIN_REGIONS.length).toBe(13);
+    expect(ADMIN_REGIONS).toContain("Auvergne-Rhône-Alpes");
+    expect(ADMIN_REGIONS).toContain("Nouvelle-Aquitaine");
+    expect(ADMIN_REGIONS).toContain("Provence-Alpes-Côte d'Azur");
+  });
+});
+
+// Brique G2 : tri et filtres région du stock (spec §5).
+const STOCK = [
+  { id: "a", name: "BGI", region: "Bourgogne-Franche-Comté", credibilityNote: 13 },
+  { id: "b", name: "Lesbats", region: "Nouvelle-Aquitaine", credibilityNote: 18 },
+  { id: "c", name: "PELISSON", region: "Auvergne-Rhône-Alpes", credibilityNote: 16 },
+  { id: "d", name: "DUPUY", region: null, credibilityNote: 15 },
+  { id: "e", name: "VOGEL", region: "Auvergne-Rhône-Alpes", credibilityNote: 15 },
+  { id: "f", name: "Sans note", region: "Auvergne-Rhône-Alpes", credibilityNote: null },
+];
+
+describe("sortReadyDeals (région du club d'abord, puis note décroissante)", () => {
+  it("met les affaires de la région du club en tête, par note décroissante", () => {
+    const sorted = sortReadyDeals(STOCK, "Auvergne-Rhône-Alpes").map((d) => d.id);
+    // AURA d'abord (16, puis 15, puis la sans-note), le reste par
+    // note décroissante ensuite (18, 15, 13).
+    expect(sorted).toEqual(["c", "e", "f", "b", "d", "a"]);
+  });
+
+  it("sans région de club, trie par note décroissante puis nom", () => {
+    const sorted = sortReadyDeals(STOCK, null).map((d) => d.id);
+    expect(sorted).toEqual(["b", "c", "d", "e", "a", "f"]);
+  });
+
+  it("ne mute pas la liste d'entrée", () => {
+    const input = [STOCK[0]];
+    sortReadyDeals(input, "Bourgogne-Franche-Comté");
+    expect(input.length).toBe(1);
+  });
+});
+
+describe("regionChips (filtres région, maquette BO-9 v2)", () => {
+  it("construit Toutes + chip doré région du club + régions présentes + Autres", () => {
+    const chips = regionChips(STOCK, "Auvergne-Rhône-Alpes");
+    expect(chips.map((chip) => chip.key)).toEqual([
+      "all",
+      "club",
+      "Auvergne-Rhône-Alpes",
+      "Bourgogne-Franche-Comté",
+      "Nouvelle-Aquitaine",
+      "others",
+    ]);
+    expect(chips.find((chip) => chip.key === "club")?.gold).toBe(true);
+    expect(chips.find((chip) => chip.key === "all")?.count).toBe(6);
+    expect(chips.find((chip) => chip.key === "club")?.count).toBe(3);
+    expect(chips.find((chip) => chip.key === "others")?.count).toBe(1);
+  });
+
+  it("sans région de club, pas de chip doré", () => {
+    const chips = regionChips(STOCK, null);
+    expect(chips.some((chip) => chip.gold)).toBe(false);
+    expect(chips.map((chip) => chip.key)).not.toContain("club");
+  });
+
+  it("sans affaire à région inconnue, pas de chip Autres", () => {
+    const chips = regionChips(
+      STOCK.filter((deal) => deal.region !== null),
+      null
+    );
+    expect(chips.map((chip) => chip.key)).not.toContain("others");
+  });
+});
+
+describe("filterReadyDeals", () => {
+  it("filtrer par région du club ne garde que les affaires de cette région", () => {
+    const kept = filterReadyDeals(STOCK, "club", "Auvergne-Rhône-Alpes").map((d) => d.id);
+    expect(kept).toEqual(["c", "e", "f"]);
+  });
+
+  it("Autres garde les affaires sans région", () => {
+    const kept = filterReadyDeals(STOCK, "others", null).map((d) => d.id);
+    expect(kept).toEqual(["d"]);
+  });
+
+  it("un filtre de région exact ne garde que cette région", () => {
+    const kept = filterReadyDeals(STOCK, "Nouvelle-Aquitaine", null).map((d) => d.id);
+    expect(kept).toEqual(["b"]);
+  });
+
+  it("chip région du club sans région définie : tout le stock", () => {
+    expect(filterReadyDeals(STOCK, "club", null).length).toBe(6);
   });
 });
