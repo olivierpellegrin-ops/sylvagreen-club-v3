@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import type { ReactNode } from "react";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { maxSubscribers } from "@/lib/engine/projection";
 import {
   ADMIN_REGIONS,
+  eventScriptItemSchema,
   filterReadyDeals,
   regionChips,
   sortReadyDeals,
@@ -13,36 +15,43 @@ import {
 
 import BoShell from "@/components/animation/BoShell";
 import BoTabs from "@/components/animation/BoTabs";
+import EditorForm, { type EditorInitial } from "@/components/animation/EditorForm";
+import ModalEsc from "@/components/animation/ModalEsc";
+import PendingButton from "@/components/PendingButton";
 
 import { revealEventAction } from "../actions";
 import {
+  forceCloseDealAction,
+  reopenDealAction,
+  updateDealAction,
+} from "./actions";
+import {
+  duplicateToStockAction,
   importClubDealsToStockAction,
   setClubRegionAction,
   simulateReadyDealAction,
+  updateReadyDealAction,
 } from "./actions-stock";
-import PendingButton from "@/components/PendingButton";
 
-// Vue « Affaires » v2 (maquette BO-9 v2, spec §6.2, brique G2) :
-// fusion de l'ancien onglet Affaires et de l'esprit Éditeur. DEUX
-// PANNEAUX À CODES COULEURS côte à côte :
+// Vue « Affaires » v2 (maquette BO-9 v2 + pop-up BO-10 v2, spec §6.2
+// et §6.3, briques G2-G3) : DEUX PANNEAUX À CODES COULEURS côte à
+// côte —
 //   - à gauche, le STOCK GLOBAL des affaires prêtes à simuler
-//     (arrivées du back-office Zoho, alimentées d'essai par l'import
-//     d'essai G1) : conteneur ORANGE = NOUVELLE, édition obligatoire
-//     avant simulation (garde R1 : pas d'édition, pas de
-//     simulation) ; conteneur VERT = PRÊTE, simulable dans le club
-//     sélectionné ;
-//   - à droite, les affaires SIMULÉES du club sélectionné, par
-//     ordre d'apparition (S10r), jauge de souscription, seule
-//     « Révéler l'événement suivant » reste un bouton rapide.
-// Sélecteur de club en tête (une session = un club, spec §3.4 :
-// une même PRÊTE est simulable dans plusieurs clubs), bandeau de
-// synthèse, filtres région et badge doré « région du club »
-// (ciblage géographique, spec §5, arbitrage D-G3 : régions
-// administratives). L'édition en pop-up bloquante arrive en G3
-// (BO-10 v2) : les boutons Éditer pointent dessus, les actions
-// restantes (Dupliquer, clôture, réouverture) seront centralisées
-// dedans — l'onglet Éditeur historique reste accessible en
-// attendant.
+//     (arrivées du back-office Zoho) : orange = NOUVELLE, édition
+//     obligatoire avant simulation (garde R1) ; verte = PRÊTE,
+//     simulable dans le club sélectionné ;
+//   - à droite, les affaires SIMULÉES du club sélectionné, par ordre
+//     d'apparition (S10r), jauge de souscription, lecture seule dès
+//     engagement (R4).
+// L'édition se fait en POP-UP BLOQUANTE par-dessus cette vue (?edit=
+// ready:… ou ?edit=deal:…) : l'ancienne page « Éditeur » a disparu
+// (spec §6.1, nav 5 vues). La pop-up porte l'intégralité des
+// données (carte d'identité, calibrage avec dérivés en direct, détail
+// du montage bancaire, script E1-E3, mini-Gantt) et centralise les
+// actions : Dupliquer (arbitrage D-G4 : LA création manuelle, la
+// copie retombe dans le stock), Forcer la clôture, Rouvrir, Simuler
+// dans ce club. Sortie uniquement par Enregistrer ou Annuler
+// (Échap = Annuler).
 
 const TYPE_BADGES: Record<string, { label: string; cls: string }> = {
   CREDIT_BAIL: { label: "Crédit-bail", cls: "b-cb" },
@@ -69,12 +78,93 @@ function montantK(cents: number | null): string {
   return `${Math.round(cents / 100_000)} k€`;
 }
 
+// URL d'édition : la vue Affaires + la pop-up, contexte (club
+// sélectionné + filtre région) préservé pour qu'Annuler, Enregistrer
+// ou Échap reviennent exactement où l'animateur était.
+function editHref(
+  context: { club: string; region: string },
+  edit: string
+): string {
+  const params = new URLSearchParams();
+  if (context.club !== "") params.set("club", context.club);
+  if (context.region !== "" && context.region !== "all") {
+    params.set("region", context.region);
+  }
+  params.set("edit", edit);
+  return `/animation/affaires?${params.toString()}`;
+}
+
+// Mappage d'une affaire du stock vers le formulaire de la pop-up :
+// les nulls deviennent des valeurs à compléter par l'animateur (R2,
+// l'édition obligatoire les porte forcément après enregistrement).
+function readyDealToEditorInitial(
+  readyDeal: {
+    name: string;
+    beneficiary: string | null;
+    productType: "CREDIT_BAIL" | "CAPITAL" | "PRET_PARTICIPATIF" | null;
+    descriptionActivity: string | null;
+    descriptionEquipment: string | null;
+    credibilityNote: number | null;
+    riskLevel: string | null;
+    favourite: boolean;
+    targetAmountCents: number | null;
+    durationMonths: number | null;
+    targetIrr: number | null;
+    appearAtStep: number;
+    region: string | null;
+    eventScript: unknown;
+  }
+): EditorInitial {
+  // Le script sérialisé est revalidé : items invalides = formulés
+  // vides (le stock d'essai peut venir de l'import, jamais d'un
+  // éditeur malveillant).
+  const parsedScript = eventScriptItemSchema
+    .array()
+    .max(3)
+    .safeParse(readyDeal.eventScript ?? []);
+  const script = parsedScript.success ? parsedScript.data : [];
+  return {
+    name: readyDeal.name,
+    beneficiary: readyDeal.beneficiary ?? "",
+    type: readyDeal.productType ?? "CREDIT_BAIL",
+    activityDescription: readyDeal.descriptionActivity ?? "",
+    assetDescription: readyDeal.descriptionEquipment ?? "",
+    credibilityNote: readyDeal.credibilityNote ?? 0,
+    riskProfile: readyDeal.riskLevel ?? "B",
+    isCoupDeCoeur: readyDeal.favourite,
+    amountEuros:
+      readyDeal.targetAmountCents === null
+        ? 0
+        : Math.round(
+            (readyDeal.productType ?? "CREDIT_BAIL") === "CREDIT_BAIL"
+              ? readyDeal.targetAmountCents / 1000
+              : readyDeal.targetAmountCents / 100
+          ),
+    durationMonths: readyDeal.durationMonths ?? 0,
+    expectedTriPercent: readyDeal.targetIrr ?? 0,
+    appearAtStep: readyDeal.appearAtStep,
+    region: readyDeal.region,
+    events: script.map((event) => ({
+      anchor: String(event.anchorMonth),
+      type: event.type,
+      label: event.label,
+      transform: event.transformation,
+      param:
+        event.transformationParam === null
+          ? ""
+          : String(event.transformationParam),
+    })),
+  };
+}
+
 export default async function AffairesPage({
   searchParams,
 }: {
   searchParams: Promise<{
     club?: string;
     region?: string;
+    edit?: string;
+    statut?: string;
   }>;
 }) {
   const session = await auth();
@@ -98,6 +188,21 @@ export default async function AffairesPage({
     typeof params.region === "string" && params.region !== ""
       ? params.region
       : "all";
+  const context = { club: selectedId, region: regionFilter };
+
+  // Paramètre d'édition de la pop-up bloquante : ?edit=ready:<id>
+  // (affaire du stock) ou ?edit=deal:<id> (affaire simulée du club
+  // sélectionné). Un paramètre mal formé est ignoré.
+  let editKind: "ready" | "deal" | null = null;
+  let editId: string | null = null;
+  if (typeof params.edit === "string") {
+    const match = params.edit.match(/^(ready|deal):([A-Za-z0-9_-]+)$/);
+    if (match) {
+      editKind = match[1] as "ready" | "deal";
+      editId = match[2];
+    }
+  }
+  const statutInvalide = params.statut === "invalide";
 
   const [clubs, stock, clubSession] = await Promise.all([
     prisma.clubSession.findMany({
@@ -124,6 +229,29 @@ export default async function AffairesPage({
   if (!clubSession) {
     redirect("/login");
   }
+
+  // ----- Données de la pop-up (G3, BO-10 v2) -----
+  const modalReadyDeal =
+    editKind === "ready" && editId !== null
+      ? await prisma.readyDeal.findUnique({ where: { id: editId } })
+      : null;
+  const modalDeal =
+    editKind === "deal" && editId !== null
+      ? await prisma.deal.findUnique({
+          where: { id: editId },
+          include: {
+            events: true,
+            positions: { select: { investedCents: true } },
+            _count: { select: { cashTransactions: true } },
+          },
+        })
+      : null;
+  // Une affaire simulée ne s'édite que depuis SON club : la pop-up
+  // n'est pas un point d'entrée vers les affaires d'un autre club.
+  const modalDealValid =
+    modalDeal !== null && modalDeal.sessionId === selectedId
+      ? modalDeal
+      : null;
 
   const selectedClub = clubs.find((club) => club.id === selectedId) ?? null;
   const clubRegion = selectedClub?.region ?? null;
@@ -259,8 +387,337 @@ export default async function AffairesPage({
   // §5, la région pilote tri, badge doré et filtres) -----
   const clubSansRegion = selectedClub !== null && clubRegion === null;
 
+  // ----- Pop-up : état, pastille et pied d'actions -----
+  const closeHref =
+    context.region === "all"
+      ? `/animation/affaires?club=${encodeURIComponent(context.club)}`
+      : `/animation/affaires?club=${encodeURIComponent(context.club)}&region=${encodeURIComponent(context.region)}`;
+
+  // Boutons d'action du pied, partagés par les deux sources. Chaque
+  // bouton soumet LE formulaire de la pop-up (formAction) avec
+  // formNoValidate : Dupliquer ou Forcer la clôture ne doivent pas
+  // être bloqués par des champs encore vides (une NOUVELLE n'a pas
+  // encore son calibrage — c'est justement l'édition obligatoire).
+  const dupButton = (kind: "ready" | "deal", id: string) => (
+    <PendingButton
+      type="submit"
+      formNoValidate
+      formAction={duplicateToStockAction.bind(null, kind, id)}
+      className="bo-btn ghost small"
+      title="La copie retombe dans le stock, en NOUVELLE (édition obligatoire avant simulation) : la pop-up s'ouvre directement dessus."
+    >
+      Dupliquer
+    </PendingButton>
+  );
+  const disabledForceClose = (
+    title: string
+  ) => (
+    <button
+      type="button"
+      className="bo-btn ghost small"
+      disabled
+      title={title}
+    >
+      Forcer la clôture
+    </button>
+  );
+  const disabledReopen = (title: string) => (
+    <button
+      type="button"
+      className="bo-btn ghost small"
+      disabled
+      title={title}
+    >
+      Rouvrir
+    </button>
+  );
+
+  // ----- Rendu de la pop-up : une seule des deux sources -----
+  let modal: ReactNode = null;
+  if (modalReadyDeal !== null) {
+    const isNew = modalReadyDeal.status === "NEW";
+    const initial = readyDealToEditorInitial(modalReadyDeal);
+    modal = (
+      <>
+        <ModalEsc href={closeHref} />
+        <div className="overlay">
+          <div className="modal">
+            <div className="modal-head">
+              <div>
+                <div className="mt">
+                  <span>Éditer — {modalReadyDeal.name}</span>
+                  {isNew ? (
+                    <span className="m-pill-new">
+                      NOUVELLE · arrivée Zoho le {dateCourte(modalReadyDeal.pushedAt)} · édition obligatoire avant simulation
+                    </span>
+                  ) : (
+                    <span className="m-pill-ok">PRÊTE · simulable dans n&apos;importe quel club</span>
+                  )}
+                </div>
+                <span className="msub">
+                  stock global · affaire prête à simuler · région{" "}
+                  {modalReadyDeal.region ?? "inconnue"}
+                </span>
+              </div>
+              <span className="esc">Pop-up bloquante · Échap = Annuler</span>
+            </div>
+            {statutInvalide ? (
+              <p className="modal-err">
+                Données invalides : vérifiez le nom, le bénéficiaire, le
+                montant, la durée (12 mois minimum) et la note /20.
+              </p>
+            ) : null}
+            <EditorForm
+              action={updateReadyDealAction.bind(null, modalReadyDeal.id)}
+              initial={initial}
+              formId="deal-edit-form"
+              stepDurationMonths={duration}
+              footer={
+                <div className="modal-foot">
+                  <input type="hidden" name="club" value={selectedId} />
+                  <input type="hidden" name="regionFilter" value={regionFilter} />
+                  <div className="fact">
+                    <span className="note">Actions :</span>
+                    {dupButton("ready", modalReadyDeal.id)}
+                    {disabledForceClose("Réservé aux affaires simulées ouvertes du club.")}
+                    {disabledReopen("Réservé aux affaires simulées closes sous 100 %.")}
+                    {isNew ? (
+                      <button
+                        type="button"
+                        className="bo-btn small"
+                        disabled
+                        title="Éditez et enregistrez l'échéancier avant de simuler."
+                      >
+                        Simuler dans ce club
+                      </button>
+                    ) : (
+                      <PendingButton
+                        type="submit"
+                        formNoValidate
+                        formAction={simulateReadyDealAction.bind(
+                          null,
+                          modalReadyDeal.id,
+                          selectedId
+                        )}
+                        className="bo-btn small"
+                        title="Créer une copie de cette affaire dans le club sélectionné : échéancier standard régénéré par le moteur, script d'événements recopié."
+                      >
+                        Simuler dans ce club
+                      </PendingButton>
+                    )}
+                  </div>
+                  <div className="foot-right">
+                    <span className="note">
+                      {isNew
+                        ? "L'enregistrement d'une NOUVELLE la fait passer PRÊTE (verte, simulable)."
+                        : "L'enregistrement met à jour la fiche du stock ; l'échéancier reste régénéré à la simulation."}
+                    </span>
+                    <Link href={closeHref} className="bo-btn ghost small">
+                      Annuler
+                    </Link>
+                    <PendingButton type="submit" className="bo-btn small">
+                      {isNew
+                        ? "Enregistrer l'affaire → PRÊTE"
+                        : "Enregistrer l'affaire"}
+                    </PendingButton>
+                  </div>
+                </div>
+              }
+            />
+          </div>
+        </div>
+      </>
+    );
+  } else if (modalDealValid !== null) {
+    const deal = modalDealValid;
+    const isMine = selectedId === mySessionId;
+    // R4 : éditable = PROGRAMMÉE, ou OUVERTE sans aucune position ni
+    // écriture (les affaires de départ restent corrigeables après un
+    // reset, retour Olivier 04/12). Une affaire d'un autre club ne
+    // s'édite jamais ici.
+    const editable =
+      isMine &&
+      (deal.status === "PROGRAMMED" ||
+        (deal.status === "OPEN" &&
+          deal.positions.length === 0 &&
+          deal._count.cashTransactions === 0));
+    const souscritCents = deal.positions.reduce(
+      (sum, position) => sum + position.investedCents,
+      0
+    );
+    const souscritPct =
+      deal.targetAmountCents > 0
+        ? Math.min(
+            100,
+            Math.round((souscritCents / deal.targetAmountCents) * 100)
+          )
+        : 0;
+    const canForceClose = isMine && deal.status === "OPEN";
+    const canReopen =
+      isMine && deal.status === "CLOSED" && souscritCents < deal.targetAmountCents;
+
+    const initial: EditorInitial = {
+      name: deal.name,
+      beneficiary: deal.beneficiary,
+      type: deal.type,
+      activityDescription: deal.activityDescription,
+      assetDescription: deal.assetDescription,
+      credibilityNote: deal.credibilityNote,
+      riskProfile: deal.riskProfile,
+      isCoupDeCoeur: deal.isCoupDeCoeur,
+      amountEuros:
+        deal.type === "CREDIT_BAIL"
+          ? Math.round(deal.targetAmountCents / 1000)
+          : Math.round(deal.targetAmountCents / 100),
+      durationMonths: deal.durationMonths,
+      expectedTriPercent: deal.expectedTriPercent,
+      appearAtStep: deal.appearAtStep,
+      region: deal.region,
+      events: [...deal.events]
+        .sort((a, b) => a.anchorMonth - b.anchorMonth)
+        .slice(0, 3)
+        .map((event) => ({
+          anchor: String(event.anchorMonth),
+          type: event.type,
+          label: event.label,
+          transform: event.transformation,
+          param:
+            event.transformationParam === null
+              ? ""
+              : String(event.transformationParam),
+        })),
+    };
+
+    const apparitionTexte =
+      deal.appearAtStep === 0 ? "départ" : `É${deal.appearAtStep + 1}`;
+
+    modal = (
+      <>
+        <ModalEsc href={closeHref} />
+        <div className="overlay">
+          <div className={`modal${editable ? "" : " ro"}`}>
+            <div className="modal-head">
+              <div>
+                <div className="mt">
+                  <span>Éditer — {deal.name}</span>
+                  {editable ? (
+                    <span className="m-pill-ok">
+                      SIMULÉE · éditable (aucune position, aucune écriture)
+                    </span>
+                  ) : isMine ? (
+                    <span className="m-pill-ro">
+                      ENGAGÉE · lecture seule — le journal des joueurs fait foi
+                    </span>
+                  ) : (
+                    <span className="m-pill-ro">
+                      LECTURE SEULE · affaire d&apos;un autre club
+                    </span>
+                  )}
+                </div>
+                <span className="msub">
+                  club {clubSession.name} · affaire simulée ·{" "}
+                  {!isMine
+                    ? "consultation"
+                    : editable
+                      ? `apparition ${apparitionTexte}`
+                      : `${deal.positions.length} joueur(s) engagé(s) · ${souscritPct} % souscrit`}
+                </span>
+              </div>
+              <span className="esc">Pop-up bloquante · Échap = Annuler</span>
+            </div>
+            {statutInvalide ? (
+              <p className="modal-err">
+                Données invalides : vérifiez le nom, le bénéficiaire, le
+                montant, la durée (12 mois minimum) et la note /20.
+              </p>
+            ) : null}
+            <EditorForm
+              action={updateDealAction.bind(null, deal.id)}
+              initial={initial}
+              formId="deal-edit-form"
+              readOnly={!editable}
+              stepDurationMonths={duration}
+              footer={
+                <div className="modal-foot">
+                  <input type="hidden" name="club" value={selectedId} />
+                  <input type="hidden" name="regionFilter" value={regionFilter} />
+                  <div className="fact">
+                    <span className="note">Actions :</span>
+                    {dupButton("deal", deal.id)}
+                    {canForceClose ? (
+                      <PendingButton
+                        type="submit"
+                        formNoValidate
+                        formAction={forceCloseDealAction.bind(null, deal.id)}
+                        className="bo-btn ghost small"
+                        title="Boucler l'affaire à son niveau actuel : plus aucune souscription, les positions gardent leurs droits."
+                      >
+                        Forcer la clôture
+                      </PendingButton>
+                    ) : (
+                      disabledForceClose("Réservé aux affaires simulées ouvertes du club.")
+                    )}
+                    {canReopen ? (
+                      <PendingButton
+                        type="submit"
+                        formNoValidate
+                        formAction={reopenDealAction.bind(null, deal.id)}
+                        className="bo-btn ghost small"
+                        title="Remettre la place en jeu : les joueurs peuvent à nouveau compléter l'affaire."
+                      >
+                        Rouvrir
+                      </PendingButton>
+                    ) : (
+                      disabledReopen("Réservé aux affaires simulées closes sous 100 %.")
+                    )}
+                    <button
+                      type="button"
+                      className="bo-btn small"
+                      disabled
+                      title="Déjà simulée dans ce club (une copie par club)."
+                    >
+                      Simuler dans ce club
+                    </button>
+                  </div>
+                  <div className="foot-right">
+                    <span className="note">
+                      {editable
+                        ? "L'enregistrement régénère l'échéancier standard et le script d'événements."
+                        : "Affaire engagée (positions ou écritures de trésorerie) : aucune modification possible. Dupliquer reste disponible."}
+                    </span>
+                    <Link href={closeHref} className="bo-btn ghost small">
+                      Annuler
+                    </Link>
+                    {editable ? (
+                      <PendingButton type="submit" className="bo-btn small">
+                        Enregistrer l&apos;affaire
+                      </PendingButton>
+                    ) : (
+                      <button
+                        type="button"
+                        className="bo-btn small"
+                        disabled
+                        title="Le journal des joueurs fait foi."
+                      >
+                        Enregistrer l&apos;affaire
+                      </button>
+                    )}
+                  </div>
+                </div>
+              }
+            />
+          </div>
+        </div>
+      </>
+    );
+  }
+
   return (
-    <main className="anim-page bo-host">
+    <main
+      className={
+        modal !== null ? "anim-page bo-host behind" : "anim-page bo-host"
+      }
+    >
       <BoShell subtitle="Vue Affaires — stock & club">
         <BoTabs active="affaires" />
 
@@ -380,12 +837,14 @@ export default async function AffairesPage({
                   <div
                     key={deal.id}
                     className={`rdy ${isNew ? "new" : "ok"}`}
-                    title="Cliquer pour éditer en pop-up (brique G3) : carte d'identité, calibrage, échéancier et script d'événements."
+                    title="Cliquer le nom ou « Éditer » pour ouvrir la pop-up bloquante : carte d'identité, calibrage, échéancier et script d'événements."
                   >
                     <div className="note">{deal.credibilityNote ?? "–"}</div>
                     <div>
                       <div className="t">
-                        {deal.name}
+                        <Link href={editHref(context, `ready:${deal.id}`)}>
+                          {deal.name}
+                        </Link>
                         {deal.productType ? typeBadge(deal.productType) : null}
                         {deal.favourite ? (
                           <span className="badge b-coup">★ coup de cœur</span>
@@ -415,14 +874,13 @@ export default async function AffairesPage({
                         <span className="pill-ok">PRÊTE · simulable</span>
                       )}
                       <div className="acts">
-                        <button
-                          type="button"
+                        <Link
+                          href={editHref(context, `ready:${deal.id}`)}
                           className="bo-btn ghost small"
-                          disabled
-                          title="L'édition en pop-up bloquante arrive avec la brique G3."
+                          title="Pop-up bloquante BO-10 v2 : carte d'identité, calibrage avec dérivés en direct, script d'événements et mini-Gantt."
                         >
                           Éditer
-                        </button>
+                        </Link>
                         {isNew ? (
                           <button
                             type="button"
@@ -440,6 +898,8 @@ export default async function AffairesPage({
                               selectedId
                             )}
                           >
+                            <input type="hidden" name="club" value={selectedId} />
+                            <input type="hidden" name="regionFilter" value={regionFilter} />
                             <PendingButton
                               type="submit"
                               className="bo-btn small"
@@ -488,12 +948,14 @@ export default async function AffairesPage({
                 <div
                   key={ligne.id}
                   className={`sim${ligne.statut === "programmée" ? " prog" : ""}`}
-                  title="Cliquer pour éditer en pop-up (brique G3) ; une affaire engagée s'ouvrira en lecture seule : le journal des joueurs fait foi."
+                  title="Cliquer le nom pour ouvrir la pop-up d'édition ; une affaire engagée s'ouvrira en lecture seule : le journal des joueurs fait foi."
                 >
                   <div className="note">{ligne.note}</div>
                   <div>
                     <div className="t">
-                      {ligne.nom}
+                      <Link href={editHref(context, `deal:${ligne.id}`)}>
+                        {ligne.nom}
+                      </Link>
                       {typeBadge(ligne.type)}
                       {ligne.isCoupDeCoeur ? (
                         <span className="badge b-coup">★ coup de cœur</span>
@@ -552,6 +1014,10 @@ export default async function AffairesPage({
           </section>
         </div>
       </BoShell>
+
+      {/* Pop-up bloquante BO-10 v2 (G3) : au-dessus de la vue
+          Affaires, arrière-plan inactif. */}
+      {modal}
     </main>
   );
 }
