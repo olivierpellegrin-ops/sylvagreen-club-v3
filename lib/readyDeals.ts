@@ -1,0 +1,224 @@
+// Stock tampon d'affaires prêtes à simuler (chantier affaires,
+// brique G1, spec §3/§4/§7/§8). Module PUR — aucune dépendance
+// Prisma ni Next — qui porte :
+//   - le contrat d'entrée POST /api/game-push : validation Zod du
+//     push du back-office « Affaires Zoho » (chantier 1) et
+//     mappage vers les champs de la table ReadyDeal ;
+//   - le mappage d'import d'essai (copie des affaires du club
+//     courant vers le stock) et la règle « 2 à 3 laissées
+//     NOUVELLES » (spec §3).
+// Testable sans base de données (lib/readyDeals.test.ts).
+
+import { z } from "zod";
+
+// Produit financier d'une affaire du stock : mêmes valeurs que
+// l'enum Prisma DealType du catalogue (le contrat d'entrée reprend
+// les clés du chantier 1 : CREDIT_BAIL | CAPITAL | PRET_PARTICIPATIF).
+export const PRODUCT_TYPES = [
+  "CREDIT_BAIL",
+  "CAPITAL",
+  "PRET_PARTICIPATIF",
+] as const;
+export type ProductTypeValue = (typeof PRODUCT_TYPES)[number];
+
+// Script d'événements E1-E3 sérialisé dans ReadyDeal.eventScript
+// (spec §6.3) : au plus trois transformations épinglées sur
+// l'échéancier, mêmes règles de saisie que l'éditeur d'affaires.
+export const eventScriptItemSchema = z.object({
+  anchorMonth: z.coerce.number().int().min(0).max(360),
+  type: z.enum(["RETARD", "DEFAUT", "SINISTRE", "SUCCES", "SORTIE"]),
+  label: z.string().trim().min(3).max(200),
+  transformation: z.enum(["DELAY", "SUSPEND", "REDUCE", "INCREASE", "CLOSE"]),
+  transformationParam: z.coerce.number().int().min(0).max(120).nullable(),
+});
+export type EventScriptItem = z.infer<typeof eventScriptItemSchema>;
+
+// Contrat d'entrée (spec §8) : zohoDealId et name sont les seuls
+// champs requis ; tous les autres sont acceptés VIDES ou ABSENTS —
+// l'affaire arrive NOUVELLE et sera complétée à l'édition
+// obligatoire (R2/R3). Les clés inconnues du payload sont ignorées
+// (Zod les retire) : le chantier 1 peut faire évoluer son contrat
+// sans casser le jeu.
+export const gamePushSchema = z.object({
+  zohoDealId: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(3).max(200),
+  beneficiary: z.string().trim().max(200).nullable().optional(),
+  region: z.string().trim().max(80).nullable().optional(),
+  credibilityNote: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(20)
+    .nullable()
+    .optional(),
+  descriptionActivity: z.string().trim().max(2000).nullable().optional(),
+  descriptionEquipment: z.string().trim().max(2000).nullable().optional(),
+  productType: z.enum(PRODUCT_TYPES).nullable().optional(),
+  riskLevel: z.enum(["A", "B", "C"]).nullable().optional(),
+  favourite: z.boolean().optional(),
+  targetAmountCents: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(10_000_000_000)
+    .nullable()
+    .optional(),
+  durationMonths: z.coerce
+    .number()
+    .int()
+    .min(12)
+    .max(360)
+    .nullable()
+    .optional(),
+  targetIrr: z.coerce.number().min(0).max(60).nullable().optional(),
+  appearAtStep: z.coerce.number().int().min(0).max(4).optional(),
+  eventScript: z.array(eventScriptItemSchema).max(3).nullable().optional(),
+});
+
+export type GamePushPayload = z.infer<typeof gamePushSchema>;
+
+// Champs Prisma d'une ReadyDeal créée depuis un push. Le statut est
+// TOUJOURS NEW (R2 : seul l'enregistrement depuis la pop-up d'édition
+// mène à READY, jamais le push).
+export interface ReadyDealCreateData {
+  zohoDealId: string;
+  name: string;
+  beneficiary: string | null;
+  region: string | null;
+  descriptionActivity: string | null;
+  descriptionEquipment: string | null;
+  productType: ProductTypeValue | null;
+  credibilityNote: number | null;
+  riskLevel: string | null;
+  favourite: boolean;
+  targetAmountCents: number | null;
+  durationMonths: number | null;
+  targetIrr: number | null;
+  appearAtStep: number;
+  status: "NEW";
+  eventScript: EventScriptItem[] | null;
+}
+
+// Mappage push → stock : chaque champ absent ou vide devient null
+// (ou sa valeur par défaut), jamais une chaîne magique.
+export function mapGamePushToReadyDeal(
+  payload: GamePushPayload
+): ReadyDealCreateData {
+  return {
+    zohoDealId: payload.zohoDealId,
+    name: payload.name,
+    beneficiary: payload.beneficiary ?? null,
+    region: payload.region ?? null,
+    descriptionActivity: payload.descriptionActivity ?? null,
+    descriptionEquipment: payload.descriptionEquipment ?? null,
+    productType: payload.productType ?? null,
+    credibilityNote: payload.credibilityNote ?? null,
+    riskLevel: payload.riskLevel ?? null,
+    favourite: payload.favourite ?? false,
+    targetAmountCents: payload.targetAmountCents ?? null,
+    durationMonths: payload.durationMonths ?? null,
+    targetIrr: payload.targetIrr ?? null,
+    appearAtStep: payload.appearAtStep ?? 0,
+    status: "NEW",
+    eventScript: payload.eventScript ?? null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Import d'essai (spec §3) : copie des affaires du club courant vers
+// le stock, outil JETABLE en attendant le push Zoho du chantier 1.
+// ---------------------------------------------------------------------------
+
+// Affaire du catalogue vue par l'import (champs de la table Deal,
+// cf. prisma/schema.prisma ; typage structurel pour accepter une
+// ligne Prisma telle quelle).
+export interface ImportSourceDeal {
+  name: string;
+  beneficiary: string;
+  region: string | null;
+  activityDescription: string;
+  assetDescription: string;
+  type: ProductTypeValue;
+  credibilityNote: number;
+  riskProfile: "A" | "B" | "C";
+  isCoupDeCoeur: boolean;
+  targetAmountCents: number;
+  durationMonths: number;
+  expectedTriPercent: number;
+  appearAtStep: number;
+  events: {
+    anchorMonth: number;
+    type: string;
+    label: string;
+    transformation: string;
+    transformationParam: number | null;
+  }[];
+}
+
+// Champs d'une ReadyDeal posée par l'import d'essai : pas de
+// zohoDealId (l'affaire ne vient pas de Zoho), le statut est fixé
+// par l'appelant (2 à 3 NOUVELLES, le reste PRÊTES).
+export interface StockImportData {
+  zohoDealId: null;
+  name: string;
+  beneficiary: string | null;
+  region: string | null;
+  descriptionActivity: string | null;
+  descriptionEquipment: string | null;
+  productType: ProductTypeValue;
+  credibilityNote: number | null;
+  riskLevel: string | null;
+  favourite: boolean;
+  targetAmountCents: number | null;
+  durationMonths: number | null;
+  targetIrr: number | null;
+  appearAtStep: number;
+  eventScript: EventScriptItem[] | null;
+}
+
+// Mappage catalogue → stock : la copie porte toute la carte
+// d'identité, le calibrage et le script d'événements sérialisé.
+// Aucun échéancier copié (R3 : il sera régénéré à la simulation).
+export function dealToStockImport(deal: ImportSourceDeal): StockImportData {
+  return {
+    zohoDealId: null,
+    name: deal.name,
+    beneficiary: deal.beneficiary,
+    region: deal.region,
+    descriptionActivity: deal.activityDescription,
+    descriptionEquipment: deal.assetDescription,
+    productType: deal.type,
+    credibilityNote: deal.credibilityNote,
+    riskLevel: deal.riskProfile,
+    favourite: deal.isCoupDeCoeur,
+    targetAmountCents: deal.targetAmountCents,
+    durationMonths: deal.durationMonths,
+    targetIrr: deal.expectedTriPercent,
+    appearAtStep: deal.appearAtStep,
+    eventScript:
+      deal.events.length > 0
+        ? deal.events.map((event) => ({
+            anchorMonth: event.anchorMonth,
+            type: event.type as EventScriptItem["type"],
+            label: event.label,
+            transformation: event.transformation as EventScriptItem["transformation"],
+            transformationParam: event.transformationParam,
+          }))
+        : null,
+  };
+}
+
+// Règle « 2 à 3 volontairement laissées NOUVELLES » (spec §3) : le
+// stock d'essai doit tester le parcours d'édition obligatoire (des
+// NOUVELLES) ET la simulation (des PRÊTES). On laisse NOUVELLES les
+// affaires les plus récemment modifiées : total >= 3 → 2 NOUVELLES ;
+// total == 2 → 1 ; moins de 2 → aucune (il faut au moins une PRÊTE
+// pour tester « Simuler dans ce club »).
+export function importNewCount(total: number): number {
+  if (!Number.isInteger(total) || total < 0) {
+    throw new Error("importNewCount attend un entier positif.");
+  }
+  if (total >= 3) return 2;
+  if (total === 2) return 1;
+  return 0;
+}

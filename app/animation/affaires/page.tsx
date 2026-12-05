@@ -10,6 +10,7 @@ import BoTabs from "@/components/animation/BoTabs";
 
 import { revealEventAction } from "../actions";
 import { forceCloseDealAction, reopenDealAction } from "./actions";
+import { importClubDealsToStockAction } from "./actions-stock";
 import PendingButton from "@/components/PendingButton";
 
 // Vue « Affaires » du backoffice animateur (maquette BO-9, spec
@@ -278,9 +279,24 @@ export default async function AffairesPage() {
             : "partie terminée"
         }`}
         actions={
-          <Link href="/animation/affaires/editeur" className="bo-btn small">
-            + Nouvelle affaire
-          </Link>
+          <>
+            {/* Import d'essai (brique G1, jetable en attendant le push
+                Zoho du chantier 1) : copie les affaires du club courant
+                vers le stock, 2-3 laissées NOUVELLES. L'écran Affaires
+                v2 (brique G2) reprendra ce bouton dans son bandeau. */}
+            <form action={importClubDealsToStockAction}>
+              <PendingButton
+                type="submit"
+                className="bo-btn ghost small"
+                title="Copier les affaires du club courant vers le stock d'affaires prêtes à simuler (outil d'essai). Les affaires déjà présentes au stock ne sont pas dupliquées."
+              >
+                Importer les affaires du club
+              </PendingButton>
+            </form>
+            <Link href="/animation/affaires/editeur" className="bo-btn small">
+              + Nouvelle affaire
+            </Link>
+          </>
         }
       >
         <BoTabs active="affaires" />

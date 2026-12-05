@@ -88,6 +88,17 @@ enum PositionStatus {
   LOST
 }
 
+// Statut d'une affaire du stock tampon (chantier affaires, brique
+// G1, spec §4) : NEW = posée à la réception du push Zoho (ou de
+// l'import d'essai) sans édition, pas simulable (garde R1 : pas
+// d'édition, pas de simulation) ; READY = enregistrée depuis la
+// pop-up d'édition avec des données minimales valides, simulable
+// dans un club.
+enum ReadyStatus {
+  NEW
+  READY
+}
+
 // Barrière à deux niveaux (spec §3.2 bis) : statut de saisie d'un
 // joueur pour un jalon. PENDING = pas encore confirmé ; CONFIRMED =
 // positions validées (horodatage de reconfirmation remplaçant le
@@ -132,6 +143,11 @@ model ClubSession {
   // temps réel affichée en compte à rebours côté joueur ; null = pas
   // de chrono actif.
   stepEndsAt        DateTime?
+  // Chantier affaires (G1, spec §5) : région administrative du club
+  // (ex. "Auvergne-Rhône-Alpes"), saisie par l'animateur. Sert au
+  // ciblage géographique du stock : tri « région du club d'abord »,
+  // badge doré sur les affaires de la même région, filtres région.
+  region            String?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
   // Passe S10p : horodatage du dernier reset de simulation par
@@ -220,6 +236,15 @@ model Deal {
   durationMonths          Int
   appearAtStep            Int             @default(0)
   status                  DealStatus      @default(OPEN)
+  // Chantier affaires (G1) : traçabilité de la copie — l'affaire du
+  // catalogue a été créée par « Simuler dans ce club » depuis quelle
+  // ReadyDeal du stock. Sans clé étrangère : une même ReadyDeal est
+  // simulable dans plusieurs clubs, et le stock doit pouvoir vivre
+  // sa vie (retrait, nettoyage) sans réécrire l'histoire des parties.
+  readyDealId             String?
+  // Région administrative copiée depuis la ReadyDeal d'origine
+  // (ciblage géographique, spec §5).
+  region                  String?
   createdAt               DateTime        @default(now())
   updatedAt               DateTime        @updatedAt
   scheduleEntries         ScheduleEntry[]
@@ -326,4 +351,56 @@ model CashTransaction {
   createdAt    DateTime   @default(now())
 
   @@index([membershipId, monthIndex])
+}
+
+// ---------------------------------------------------------------------------
+// Stock tampon d'affaires prêtes à simuler (chantier affaires, G1)
+// ---------------------------------------------------------------------------
+
+// Affaire du stock tampon (spec §3/§7) : poussée par le back-office
+// « Affaires Zoho » (chantier 1) via POST /api/game-push, ou posée
+// par l'outil d'import d'essai (copie des affaires du club courant,
+// jetable). L'animateur édite obligatoirement l'affaire NOUVELLE
+// (pop-up bloquante, G3) : l'enregistrement la passe READY, seule
+// voie vers la simulation (R2). Une même PRÊTE est simulable dans
+// plusieurs clubs (une copie Deal par session) ; la ReadyDeal reste
+// au stock, réutilisable.
+//
+// R3 — le conteneur existe dès l'arrivée : tous les champs utiles de
+// la carte d'identité sont portés dès le push, même incomplets.
+// PAS d'échéancier stocké : l'édition valide les paramètres (montant,
+// durée, TRI, script), la simulation régénère l'échéancier standard
+// via buildStandardSchedule (source de vérité unique, PR #18) ; la
+// pop-up le calcule en direct (mini-Gantt) sans le persister.
+model ReadyDeal {
+  id                   String      @id @default(cuid())
+  // Idempotence du push (R5) : un push déjà connu est ignoré, jamais
+  // dupliqué. Null pour l'import d'essai manuel (le champ unique
+  // PostgreSQL tolère plusieurs null).
+  zohoDealId           String?     @unique
+  name                 String
+  beneficiary          String?
+  // Ciblage géographique des clubs (spec §5) : région administrative.
+  region               String?
+  descriptionActivity  String?
+  descriptionEquipment String?
+  // Produit financier : mêmes valeurs que DealType (le contrat
+  // d'entrée du chantier 1 reprend les clés CREDIT_BAIL / CAPITAL /
+  // PRET_PARTICIPATIF). Nullable : un push peut arriver sans type,
+  // l'édition obligatoire le complétera avant toute simulation.
+  productType          DealType?
+  credibilityNote      Int?
+  // Profil de risque A/B/C : string libre, copié depuis Zoho.
+  riskLevel            String?
+  favourite            Boolean     @default(false)
+  targetAmountCents    Int?
+  durationMonths       Int?
+  targetIrr            Float?
+  appearAtStep         Int         @default(0)
+  status               ReadyStatus @default(NEW)
+  // Script d'événements E1-E3 sérialisé (spec §6.3) : [{ anchorMonth,
+  // type, label, transformation, transformationParam }].
+  eventScript          Json?
+  pushedAt             DateTime    @default(now())
+  editedAt             DateTime?
 }
