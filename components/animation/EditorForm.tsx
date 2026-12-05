@@ -189,10 +189,10 @@ export default function EditorForm({
     const souscriptionCents = schedule
       .filter((entry) => entry.phase === "ACOMPTE")
       .reduce((sum, entry) => sum + entry.amountCents, 0);
-    const encaissementCents = schedule
+    const encaissementsCents = schedule
       .filter((entry) => entry.phase !== "ACOMPTE")
       .reduce((sum, entry) => sum + entry.amountCents, 0);
-    const gainsCents = encaissementCents - souscriptionCents;
+    const gainsCents = encaissementsCents - souscriptionCents;
     const annees = durationMonths / 12;
     const tauxAnnuel =
       souscriptionCents > 0 && annees > 0

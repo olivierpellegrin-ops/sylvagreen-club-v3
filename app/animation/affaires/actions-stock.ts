@@ -3,12 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { type Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 import { auth } from "@/lib/auth";
 import { prisma, withSessionLock } from "@/lib/db";
 import { bumpRevision } from "@/lib/realtime";
 import {
+  ADMIN_REGIONS,
   dealToStockImport,
   eventScriptItemSchema,
   importNewCount,
@@ -86,6 +87,41 @@ export async function importClubDealsToStockAction(): Promise<void> {
           : {}),
       };
     }),
+  });
+
+  revalidatePath("/animation/affaires");
+  revalidatePath("/animation");
+}
+
+// Région administrative du club (brique G2, spec §5, arbitrage
+// D-G3) : saisie par l'animateur sur l'écran Affaires ; elle pilote
+// le tri du stock (région du club d'abord), le badge doré et les
+// filtres région. Pas de bump de révision : la région ne change
+// aucune donnée du jeu côté joueur (D-G2 : stock invisible FO).
+export async function setClubRegionAction(
+  sessionId: string,
+  formData: FormData
+): Promise<void> {
+  await requireAnimatorSessionId();
+
+  const formRegion = formData.get("region");
+  const trimmed =
+    typeof formRegion === "string" ? formRegion.trim() : "";
+  if (trimmed !== "" && !(ADMIN_REGIONS as readonly string[]).includes(trimmed)) {
+    throw new Error("Région administrative inconnue.");
+  }
+
+  const clubSession = await prisma.clubSession.findUnique({
+    where: { id: sessionId },
+    select: { id: true },
+  });
+  if (!clubSession) {
+    throw new Error("Club introuvable.");
+  }
+
+  await prisma.clubSession.update({
+    where: { id: sessionId },
+    data: { region: trimmed === "" ? null : trimmed },
   });
 
   revalidatePath("/animation/affaires");
