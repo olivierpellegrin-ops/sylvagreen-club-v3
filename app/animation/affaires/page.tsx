@@ -21,11 +21,13 @@ import PendingButton from "@/components/PendingButton";
 
 import { revealEventAction } from "../actions";
 import {
+  deleteDealAction,
   forceCloseDealAction,
   reopenDealAction,
   updateDealAction,
 } from "./actions";
 import {
+  deleteReadyDealAction,
   duplicateToStockAction,
   importClubDealsToStockAction,
   setClubRegionAction,
@@ -91,6 +93,23 @@ function editHref(
     params.set("region", context.region);
   }
   params.set("edit", edit);
+  return `/animation/affaires?${params.toString()}`;
+}
+
+// URL de confirmation de suppression (retour Olivier 06/12) : même
+// contexte (club sélectionné + filtre région), la pop-up de
+// confirmation s'ouvre À LA PLACE de la pop-up d'édition — un seul
+// voile bloquant à la fois.
+function supHref(
+  context: { club: string; region: string },
+  sup: string
+): string {
+  const params = new URLSearchParams();
+  if (context.club !== "") params.set("club", context.club);
+  if (context.region !== "" && context.region !== "all") {
+    params.set("region", context.region);
+  }
+  params.set("sup", sup);
   return `/animation/affaires?${params.toString()}`;
 }
 
@@ -164,6 +183,7 @@ export default async function AffairesPage({
     club?: string;
     region?: string;
     edit?: string;
+    sup?: string;
     statut?: string;
   }>;
 }) {
@@ -203,6 +223,20 @@ export default async function AffairesPage({
     }
   }
   const statutInvalide = params.statut === "invalide";
+
+  // Paramètre de confirmation de suppression (retour Olivier
+  // 06/12) : ?sup=deal:<id> (affaire simulée du club sélectionné)
+  // ou ?sup=ready:<id> (affaire du stock global). Un paramètre mal
+  // formé est ignoré.
+  let supKind: "ready" | "deal" | null = null;
+  let supId: string | null = null;
+  if (typeof params.sup === "string") {
+    const match = params.sup.match(/^(ready|deal):([A-Za-z0-9_-]+)$/);
+    if (match) {
+      supKind = match[1] as "ready" | "deal";
+      supId = match[2];
+    }
+  }
 
   const [clubs, stock, clubSession] = await Promise.all([
     prisma.clubSession.findMany({
@@ -252,6 +286,40 @@ export default async function AffairesPage({
     modalDeal !== null && modalDeal.sessionId === selectedId
       ? modalDeal
       : null;
+
+  // ----- Données des pop-ups de suppression (retour Olivier
+  // 06/12) : une affaire simulée ne se supprime que depuis SON club
+  // (même garde que l'édition) ; une affaire du stock encore
+  // simulée quelque part ne se retire pas. -----
+  const supDeal =
+    supKind === "deal" && supId !== null
+      ? await prisma.deal.findUnique({
+          where: { id: supId },
+          select: {
+            id: true,
+            name: true,
+            sessionId: true,
+            readyDealId: true,
+            positions: { select: { id: true } },
+            _count: { select: { cashTransactions: true } },
+          },
+        })
+      : null;
+  const supDealValid =
+    supDeal !== null && supDeal.sessionId === selectedId ? supDeal : null;
+  const supReadyDeal =
+    supKind === "ready" && supId !== null
+      ? await prisma.readyDeal.findUnique({
+          where: { id: supId },
+          select: { id: true, name: true, region: true },
+        })
+      : null;
+  const supReadyCopies =
+    supKind === "ready" && supReadyDeal !== null
+      ? await prisma.deal.count({
+          where: { readyDealId: supReadyDeal.id },
+        })
+      : 0;
 
   const selectedClub = clubs.find((club) => club.id === selectedId) ?? null;
   const clubRegion = selectedClub?.region ?? null;
@@ -472,6 +540,7 @@ export default async function AffairesPage({
               initial={initial}
               formId="deal-edit-form"
               stepDurationMonths={duration}
+              notationSeed={modalReadyDeal.id}
               footer={
                 <div className="modal-foot">
                   <input type="hidden" name="club" value={selectedId} />
@@ -637,6 +706,7 @@ export default async function AffairesPage({
               formId="deal-edit-form"
               readOnly={!editable}
               stepDurationMonths={duration}
+              notationSeed={deal.id}
               footer={
                 <div className="modal-foot">
                   <input type="hidden" name="club" value={selectedId} />
@@ -670,6 +740,15 @@ export default async function AffairesPage({
                     ) : (
                       disabledReopen("Réservé aux affaires simulées closes sous 100 %.")
                     )}
+                    {isMine ? (
+                      <Link
+                        href={supHref(context, `deal:${deal.id}`)}
+                        className="bo-btn danger small"
+                        title="Supprimer l'affaire du club : une pop-up de confirmation s'ouvre (remplacement dans les prêtes à simuler possible si l'affaire vient du stock)."
+                      >
+                        Supprimer
+                      </Link>
+                    ) : null}
                     <button
                       type="button"
                       className="bo-btn small"
@@ -706,6 +785,159 @@ export default async function AffairesPage({
                 </div>
               }
             />
+          </div>
+        </div>
+      </>
+    );
+  } else if (supDealValid !== null) {
+    // Confirmation de suppression d'une affaire simulée (retour
+    // Olivier 06/12) : les vieilles affaires concrétisées ou
+    // refusées doivent pouvoir sortir du jeu, et surtout du mode
+    // actif. La case « Replacer » (si l'affaire vient du stock)
+    // remet l'origine dans les prêtes à simuler ; décochée, elle
+    // est aussi retirée du stock (sauf si un autre club l'a
+    // simulée).
+    const hasEngagement =
+      supDealValid.positions.length > 0 ||
+      supDealValid._count.cashTransactions > 0;
+    modal = (
+      <>
+        <ModalEsc href={closeHref} />
+        <div className="overlay">
+          <div className="modal confirm">
+            <div className="modal-head">
+              <div>
+                <div className="mt">
+                  <span>Supprimer — {supDealValid.name}</span>
+                  <span className="m-pill-ro">DÉFINITIF</span>
+                </div>
+                <span className="msub">
+                  affaire simulée · club {clubSession.name}
+                </span>
+              </div>
+              <span className="esc">Pop-up bloquante · Échap = Annuler</span>
+            </div>
+            <form action={deleteDealAction.bind(null, supDealValid.id)}>
+              <input type="hidden" name="club" value={selectedId} />
+              <input
+                type="hidden"
+                name="regionFilter"
+                value={regionFilter}
+              />
+              <div className="confirm-body">
+                <p>
+                  L&apos;affaire simulée et tout son historique seront
+                  définitivement supprimés du club : échéancier, script
+                  d&apos;événements, {supDealValid.positions.length} position(s)
+                  de joueur(s) et{" "}
+                  {supDealValid._count.cashTransactions} écriture(s) de
+                  trésorerie.
+                </p>
+                {hasEngagement ? (
+                  <p className="confirm-warn">
+                    Attention : des joueurs ont souscrit sur cette
+                    affaire — leurs historiques de trésorerie seront
+                    amputés des écritures liées. Réservé au nettoyage
+                    des affaires concrétisées ou refusées, en fin de
+                    parcours.
+                  </p>
+                ) : null}
+                {supDealValid.readyDealId !== null ? (
+                  <label className="confirm-check">
+                    <input type="checkbox" name="replacer" defaultChecked />
+                    <span>
+                      Replacer l&apos;affaire d&apos;origine dans les « prêtes
+                      à simuler » — décochée, elle est aussi retirée du
+                      stock du mode actif (sauf si un autre club l&apos;a
+                      simulée).
+                    </span>
+                  </label>
+                ) : (
+                  <p className="muted small">
+                    Affaire sans origine dans le stock (catalogue de
+                    départ) : seule la copie du club sera supprimée,
+                    rien à replacer.
+                  </p>
+                )}
+              </div>
+              <div className="confirm-foot">
+                <Link href={closeHref} className="bo-btn ghost small">
+                  Annuler
+                </Link>
+                <PendingButton
+                  type="submit"
+                  className="bo-btn danger small"
+                  title="Suppression définitive : l'affaire, ses positions, ses écritures, son échéancier et son script."
+                >
+                  Supprimer définitivement
+                </PendingButton>
+              </div>
+            </form>
+          </div>
+        </div>
+      </>
+    );
+  } else if (supReadyDeal !== null) {
+    // Retrait d'une affaire du stock global (mode actif) : bloqué
+    // si elle est encore simulée quelque part — le retrait passe
+    // d'abord par ses simulations.
+    modal = (
+      <>
+        <ModalEsc href={closeHref} />
+        <div className="overlay">
+          <div className="modal confirm">
+            <div className="modal-head">
+              <div>
+                <div className="mt">
+                  <span>Supprimer — {supReadyDeal.name}</span>
+                  <span className="m-pill-ro">STOCK · MODE ACTIF</span>
+                </div>
+                <span className="msub">
+                  affaire du stock · région {supReadyDeal.region ?? "inconnue"}
+                </span>
+              </div>
+              <span className="esc">Pop-up bloquante · Échap = Annuler</span>
+            </div>
+            {supReadyCopies > 0 ? (
+              <div className="confirm-body">
+                <p className="confirm-warn">
+                  Impossible : cette affaire du stock est encore simulée
+                  dans {supReadyCopies} club{supReadyCopies > 1 ? "s" : ""}.
+                  Supprimez d&apos;abord{" "}
+                  {supReadyCopies > 1 ? "ses simulations" : "sa simulation"}
+                  {" "}— le panneau « simulées » du club concerné ou la
+                  pop-up d&apos;édition offrent le bouton.
+                </p>
+              </div>
+            ) : (
+              <form action={deleteReadyDealAction.bind(null, supReadyDeal.id)}>
+                <input type="hidden" name="club" value={selectedId} />
+                <input
+                  type="hidden"
+                  name="regionFilter"
+                  value={regionFilter}
+                />
+                <div className="confirm-body">
+                  <p>
+                    L&apos;affaire sera définitivement retirée du stock
+                    global des « prêtes à simuler » (mode actif) : elle
+                    ne pourra plus être simulée dans aucun club.
+                  </p>
+                </div>
+                <div className="confirm-foot">
+                  <Link href={closeHref} className="bo-btn ghost small">
+                    Annuler
+                  </Link>
+                  <PendingButton
+                    type="submit"
+                    className="bo-btn danger small"
+                    title="Retrait définitif du stock global (mode actif)."
+                  >
+                    Supprimer du stock
+                  </PendingButton>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       </>
@@ -909,6 +1141,13 @@ export default async function AffairesPage({
                             </PendingButton>
                           </form>
                         )}
+                        <Link
+                          href={supHref(context, `ready:${deal.id}`)}
+                          className="bo-btn danger small"
+                          title="Retirer définitivement cette affaire du stock global (mode actif) : une pop-up de confirmation s'ouvre."
+                        >
+                          Supprimer
+                        </Link>
                       </div>
                     </div>
                   </div>
@@ -1002,6 +1241,15 @@ export default async function AffairesPage({
                           Révéler l&apos;événement suivant
                         </PendingButton>
                       </form>
+                    ) : null}
+                    {selectedId === mySessionId ? (
+                      <Link
+                        href={supHref(context, `deal:${ligne.id}`)}
+                        className="bo-btn danger small"
+                        title="Supprimer cette affaire simulée du club : une pop-up de confirmation s'ouvre (l'affaire d'origine peut être replacée dans les prêtes à simuler)."
+                      >
+                        Supprimer
+                      </Link>
                     ) : null}
                   </div>
                 </div>

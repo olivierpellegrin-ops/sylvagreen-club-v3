@@ -264,3 +264,75 @@ export async function reopenDealAction(dealId: string): Promise<void> {
   revalidatePath("/");
   revalidatePath(`/affaires/${dealId}`);
 }
+
+// Suppression d'une affaire simulée du club (retour Olivier 06/12) :
+// les vieilles affaires concrétisées ou refusées (manque
+// d'investisseurs, etc.) doivent pouvoir être retirées du jeu, et
+// surtout du mode actif. Tout l'historique part avec l'affaire :
+// positions, écritures de trésorerie, échéancier, script. La case
+// « Replacer » de la pop-up de confirmation garde l'affaire
+// d'origine au stock des prêtes à simuler (réutilisable dans
+// n'importe quel club) ; décochée, l'origine est AUSSI retirée du
+// stock, sauf si un autre club l'a simulée (sa copie continue de
+// vivre). Le schéma ne cascade pas : les enfants sont supprimés
+// explicitement dans la même transaction.
+export async function deleteDealAction(
+  dealId: string,
+  formData: FormData
+): Promise<void> {
+  const sessionId = await requireAnimatorSessionId();
+  const context = formContext(formData);
+  const replacer = formData.get("replacer") === "on";
+
+  let sourceReadyDealId: string | null = null;
+
+  // Synchronisation : la suppression ne peut pas s'entrelacer avec
+  // une prise de position ni une validation d'étape.
+  await withSessionLock(sessionId, async (tx) => {
+    const deal = await tx.deal.findUnique({
+      where: { id: dealId },
+      select: { id: true, sessionId: true, readyDealId: true },
+    });
+    if (!deal || deal.sessionId !== sessionId) {
+      throw new Error("Affaire inconnue dans cette session.");
+    }
+    sourceReadyDealId = deal.readyDealId;
+
+    await tx.cashTransaction.deleteMany({ where: { dealId: deal.id } });
+    await tx.position.deleteMany({ where: { dealId: deal.id } });
+    await tx.gameEvent.deleteMany({ where: { dealId: deal.id } });
+    await tx.scheduleEntry.deleteMany({ where: { dealId: deal.id } });
+    await tx.deal.delete({ where: { id: deal.id } });
+  });
+
+  // Destin de l'affaire d'origine du stock (mode actif). Le tampon
+  // ne porte pas de clé étrangère vers les copies : un autre club
+  // peut avoir simulé la même affaire, sa copie doit vivre.
+  if (sourceReadyDealId !== null) {
+    if (replacer) {
+      // Replacer : l'origine reste au stock, PRÊTE à être re-simulée
+      // dans n'importe quel club (idempotent — elle l'est déjà).
+      await prisma.readyDeal.updateMany({
+        where: { id: sourceReadyDealId },
+        data: { status: "READY" },
+      });
+    } else {
+      // Nettoyage complet : plus aucune copie nulle part, le stock
+      // du mode actif rend l'affaire aussi.
+      const autresCopies = await prisma.deal.count({
+        where: { readyDealId: sourceReadyDealId },
+      });
+      if (autresCopies === 0) {
+        await prisma.readyDeal.deleteMany({
+          where: { id: sourceReadyDealId },
+        });
+      }
+    }
+  }
+
+  await bumpRevision(sessionId);
+  revalidatePath("/animation/affaires");
+  revalidatePath("/animation");
+  revalidatePath("/");
+  redirect(affairesHref(context));
+}

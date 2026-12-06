@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
   buildStandardSchedule,
@@ -8,6 +8,11 @@ import {
   type StandardDealType,
 } from "@/lib/engine/schedule";
 import { euros } from "@/lib/format";
+import {
+  NOTATION_CRITERES,
+  NOTATION_TOTAL,
+  notationTable,
+} from "@/lib/notation";
 import { ADMIN_REGIONS } from "@/lib/readyDeals";
 
 // Corps de la pop-up d'édition bloquante (brique G3, maquette BO-10
@@ -122,6 +127,7 @@ export default function EditorForm({
   footer,
   readOnly = false,
   stepDurationMonths = 18,
+  notationSeed = "",
 }: {
   action: (formData: FormData) => Promise<void>;
   // Valeurs de préremplissage : obligatoires en G3 (la pop-up
@@ -138,6 +144,10 @@ export default function EditorForm({
   // Pas de la simulation en mois (stepDurationMonths de la session) :
   // cadre les fenêtres T0 → T4 du détail du montage financier.
   stepDurationMonths?: number;
+  // Graine du tableau des critères de notation /20 (retour Olivier
+  // 06/12) : l'identifiant de l'affaire éditée (ReadyDeal ou Deal),
+  // pour une décomposition déterministe par affaire.
+  notationSeed?: string;
 }) {
   const [type, setType] = useState<StandardDealType>(initial.type);
   const [amountEuros, setAmountEuros] = useState(initial.amountEuros);
@@ -155,6 +165,32 @@ export default function EditorForm({
     }
     return drafts;
   });
+
+  // Pop-up des critères de notation (retour Olivier 06/12) : la
+  // décomposition de la note /20 s'ouvre par-dessus la pop-up
+  // d'édition, SANS navigation — le formulaire en cours n'est pas
+  // perdu. La valeur saisie est lue à l'ouverture (input non
+  // contrôlé), la décomposition est déterministe par (affaire,
+  // note) : ré-ouvrir après avoir changé la note recalcule le
+  // tableau pour retomber dessus.
+  const noteInputRef = useRef<HTMLInputElement>(null);
+  const [notationNote, setNotationNote] = useState<number | null>(null);
+  const notationRows = useMemo(() => {
+    if (notationNote === null) return null;
+    const points = notationTable(notationSeed, notationNote);
+    return NOTATION_CRITERES.map((critere, index) => ({
+      label: critere.label,
+      max: critere.max,
+      points: points[index],
+    }));
+  }, [notationSeed, notationNote]);
+  const openNotation = () => {
+    const saisie = Number(noteInputRef.current?.value);
+    const note = Number.isFinite(saisie)
+      ? Math.max(0, Math.min(NOTATION_TOTAL, Math.round(saisie)))
+      : 0;
+    setNotationNote(note);
+  };
 
   // Calibrage moteur (convention S5) : en crédit-bail, le montant
   // souscrit est l'acompte du montage (10 % de l'équipement) ; en
@@ -410,15 +446,42 @@ export default function EditorForm({
             <div className="ed-row">
               <label className="field">
                 Note de crédibilité /20
-                <input
-                  name="credibilityNote"
-                  type="number"
-                  min={0}
-                  max={20}
-                  step={1}
-                  required
-                  defaultValue={initial.credibilityNote}
-                />
+                <span className="note-field-row">
+                  <input
+                    ref={noteInputRef}
+                    name="credibilityNote"
+                    type="number"
+                    min={0}
+                    max={20}
+                    step={1}
+                    required
+                    defaultValue={initial.credibilityNote}
+                  />
+                  {/* Lien (pas un <button>) : il doit rester actif en
+                      lecture seule R4 — le fieldset disabled et le
+                      pointer-events de l'état 3 ne coupent pas un
+                      élément non-formulaire (voir .notation-trigger
+                      dans globals.css). */}
+                  <a
+                    href="#"
+                    role="button"
+                    tabIndex={0}
+                    className="notation-trigger"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      openNotation();
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        openNotation();
+                      }
+                    }}
+                    title="Ouvrir le tableau des critères de notation de cette affaire (lecture seule)."
+                  >
+                    Détail
+                  </a>
+                </span>
               </label>
               <label className="field">
                 Risque
@@ -447,6 +510,11 @@ export default function EditorForm({
                   </option>
                 ))}
               </select>
+              <span className="field-hint">
+                Préremplie depuis Zoho CRM le cas échéant, modifiable
+                ici (elle pilote le tri du stock, le badge doré et
+                les filtres région du club).
+              </span>
             </label>
           </section>
 
@@ -568,34 +636,39 @@ export default function EditorForm({
                     </tr>
                   </tbody>
                 </table>
-                <table className="fin-table ed-periodes">
-                  <thead>
-                    <tr>
-                      <th>Période</th>
-                      <th className="r">
-                        {type === "CAPITAL"
-                          ? "Encaissements"
-                          : "Loyers encaissés"}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detail.periodes.map((periode) => (
-                      <tr key={periode.key}>
-                        <td>{periode.label}</td>
-                        <td className="r">
-                          {periode.encaisseCents > 0
-                            ? euros(periode.encaisseCents)
-                            : "—"}
-                        </td>
+                {/* Toutes les périodes restent visibles (retour
+                    Olivier 06/12) : la table a son propre scroller,
+                    entête collante pendant le défilement. */}
+                <div className="ed-scroll">
+                  <table className="fin-table ed-periodes">
+                    <thead>
+                      <tr>
+                        <th>Période</th>
+                        <th className="r">
+                          {type === "CAPITAL"
+                            ? "Encaissements"
+                            : "Loyers encaissés"}
+                        </th>
                       </tr>
-                    ))}
-                    <tr className="total">
-                      <td>Total</td>
-                      <td className="r">{euros(detail.encaissementsCents)}</td>
-                    </tr>
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {detail.periodes.map((periode) => (
+                        <tr key={periode.key}>
+                          <td>{periode.label}</td>
+                          <td className="r">
+                            {periode.encaisseCents > 0
+                              ? euros(periode.encaisseCents)
+                              : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                      <tr className="total">
+                        <td>Total</td>
+                        <td className="r">{euros(detail.encaissementsCents)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
                 <p className="muted small" style={{ margin: "6px 0 0" }}>
                   Échéancier théorique de l&apos;affaire, replacé depuis son
                   apparition sur les périodes de la simulation (T0 → T4 puis
@@ -762,6 +835,89 @@ export default function EditorForm({
           </p>
         </section>
       </fieldset>
+      {/* Pop-up des critères de notation (lecture seule) : par-dessus
+          la pop-up d'édition, HORS du fieldset — accessible même sur
+          une affaire engagée (R4). Fermeture sans navigation : le
+          formulaire en cours n'est pas perdu. */}
+      {notationRows !== null ? (
+        <div
+          className="notation-pop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setNotationNote(null);
+            }
+          }}
+        >
+          <div className="notation-card">
+            <div className="notation-head">
+              <div className="mt">
+                Critères de notation — {initial.name}
+              </div>
+              <span className="msub">
+                lecture seule · décomposition de la note {notationNote} / 20
+              </span>
+            </div>
+            <div className="notation-body">
+              <table className="not-table">
+                <thead>
+                  <tr>
+                    <th>Critère</th>
+                    <th className="r">Points</th>
+                    <th aria-hidden="true"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {notationRows.map((row, index) => (
+                    <tr key={index}>
+                      <td>{row.label}</td>
+                      <td className="r">
+                        <b>{row.points}</b> / {row.max}
+                      </td>
+                      <td>
+                        <span className="nbar">
+                          <i
+                            style={{
+                              width: `${(row.points / row.max) * 100}%`,
+                            }}
+                          ></i>
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tbody>
+                  <tr className="total">
+                    <td>Note de crédibilité</td>
+                    <td className="r">
+                      <b>{notationNote}</b> / {NOTATION_TOTAL}
+                    </td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+              <p className="muted small">
+                Décomposition indicative générée automatiquement pour la
+                démonstration : elle sera préremplie par la due diligence
+                du back-office Affaires (mode actif), puis figée par
+                affaire.
+              </p>
+            </div>
+            <div className="notation-foot">
+              <span className="note">
+                La note /20 et son détail restent modifiables à l&apos;édition
+                de l&apos;affaire.
+              </span>
+              <button
+                type="button"
+                className="bo-btn small"
+                onClick={() => setNotationNote(null)}
+              >
+                Fermer
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {footer}
     </form>
   );
