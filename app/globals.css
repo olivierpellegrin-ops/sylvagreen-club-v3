@@ -4167,3 +4167,257 @@ button.sg-pending:disabled {
     justify-content: flex-end;
   }
 }
+
+/* ==========================================================================
+   BO-10 v2 — Retours Olivier du 06/12 au matin (brique G3.2)
+   1. Toutes les périodes de simulation visibles : la table des
+      périodes du détail du montage a son propre scroller.
+   2. Suppression des affaires simulées + retrait du stock (mode
+      actif) : pop-up de confirmation étroite et bouton danger.
+   3. Région : indication du préremplissage Zoho CRM.
+   4. Pop-up des critères de notation /20, lecture seule, ouverte
+      depuis la carte d'identité sans perdre le formulaire.
+   ========================================================================== */
+
+/* (1) Scroller des périodes : toutes les fenêtres T0 → T4 puis
+   5 → 10 ans (et l'au-delà) restent atteignables, entête collante
+   pendant le défilement. */
+.ed-scroll {
+  max-height: 232px;
+  overflow: auto;
+  border: 1px solid var(--sg-line);
+  border-radius: 9px;
+}
+
+.ed-scroll .fin-table {
+  margin: 0;
+}
+
+.ed-scroll thead th {
+  position: sticky;
+  top: 0;
+  background: #f8fafc;
+  z-index: 1;
+}
+
+/* (2) Bouton danger (Supprimer) : contour rouge, jamais de rouge
+   plein avant la confirmation. */
+.bo-btn.danger {
+  background: #ffffff;
+  color: var(--sg-red);
+  border-color: var(--sg-red);
+}
+
+.bo-btn.danger:hover:not(:disabled) {
+  background: #fdeeec;
+}
+
+/* Pop-up de confirmation : même famille que la pop-up d'édition,
+   plus étroite. */
+.modal.confirm {
+  width: min(600px, 96%);
+}
+
+.confirm-body {
+  padding: 16px 22px 8px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.confirm-body p {
+  margin: 0 0 10px;
+}
+
+.confirm-warn {
+  color: var(--sg-red);
+  font-weight: 600;
+}
+
+.confirm-check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: #f8fafc;
+  border: 1px solid var(--sg-line);
+  border-radius: 9px;
+  padding: 10px 12px;
+  margin: 4px 0 10px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.confirm-check input {
+  margin-top: 2px;
+}
+
+.confirm-foot {
+  padding: 13px 22px;
+  border-top: 1.5px solid var(--sg-line);
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  background: #f8fafc;
+}
+
+/* (3) Région : indication de préremplissage sous le select. */
+.field-hint {
+  display: block;
+  font-size: 11px;
+  color: var(--sg-gray);
+  margin-top: 4px;
+  font-weight: 500;
+}
+
+/* (4) Pop-up des critères de notation : par-dessus la pop-up
+   d'édition (z-index supérieur au voile), fermeture sans
+   navigation — le formulaire en cours n'est pas perdu. */
+.note-field-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.note-field-row input {
+  flex: 1;
+}
+
+.notation-trigger {
+  flex-shrink: 0;
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--sg-green-dark);
+  background: #ffffff;
+  border: 1.5px solid var(--sg-green);
+  border-radius: 9px;
+  padding: 6px 10px;
+  cursor: pointer;
+  text-decoration: none;
+  line-height: 1.2;
+}
+
+.notation-trigger:hover {
+  background: var(--sg-green-light);
+}
+
+/* Lecture seule (affaire engagée) : le fieldset disabled et le
+   pointer-events de l'état 3 ne doivent pas couper l'accès au
+   détail de la note — le déclencheur est un lien (élément non
+   formulaire), réactivé explicitement. */
+.modal.ro .modal-fields .notation-trigger {
+  pointer-events: auto;
+  opacity: 1;
+}
+
+.notation-pop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 22px 18px;
+}
+
+.notation-card {
+  background: #ffffff;
+  border-radius: 14px;
+  width: min(680px, 96%);
+  max-height: 86vh;
+  overflow: auto;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+}
+
+.notation-head {
+  background: var(--sg-slate);
+  color: #ffffff;
+  padding: 13px 20px;
+}
+
+.notation-head .mt {
+  font-weight: 800;
+  font-size: 14.5px;
+}
+
+.notation-head .msub {
+  display: block;
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.notation-body {
+  padding: 16px 20px 8px;
+}
+
+.not-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.not-table th {
+  text-align: left;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--sg-gray);
+  padding: 4px 8px;
+  border-bottom: 2px solid var(--sg-line);
+}
+
+.not-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--sg-line);
+  vertical-align: middle;
+}
+
+.not-table td.r,
+.not-table th.r {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.not-table tr.total td {
+  font-weight: 700;
+  border-top: 2px solid var(--sg-line);
+  background: #f8fafc;
+}
+
+.nbar {
+  display: block;
+  width: 120px;
+  height: 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.nbar i {
+  display: block;
+  height: 100%;
+  background: var(--sg-green);
+}
+
+.notation-foot {
+  padding: 13px 20px;
+  border-top: 1.5px solid var(--sg-line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: #f8fafc;
+  flex-wrap: wrap;
+}
+
+.notation-foot .note {
+  font-size: 11px;
+  color: var(--sg-gray);
+}
+
+@media (max-width: 700px) {
+  .nbar {
+    width: 64px;
+  }
+}

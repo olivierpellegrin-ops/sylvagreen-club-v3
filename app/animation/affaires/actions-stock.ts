@@ -515,3 +515,33 @@ export async function duplicateToStockAction(
   params.set("edit", `ready:${created.id}`);
   redirect(`/animation/affaires?${params.toString()}`);
 }
+
+// Retrait d'une affaire du stock global (retour Olivier 06/12) :
+// les vieilles affaires concrétisées ou refusées doivent pouvoir
+// sortir du mode actif. Garde : une affaire encore simulée quelque
+// part ne se retire pas — la pop-up de confirmation l'affiche en
+// mode bloqué, et l'action serveur ne fait confiance à personne.
+// Pas de verrou de session ni de bump : le stock est global et
+// invisible côté joueurs (D-G2).
+export async function deleteReadyDealAction(
+  readyDealId: string,
+  formData: FormData
+): Promise<void> {
+  await requireAnimatorSessionId();
+  const context = formContext(formData);
+
+  const copies = await prisma.deal.count({
+    where: { readyDealId },
+  });
+  if (copies > 0) {
+    throw new Error(
+      "Cette affaire du stock est encore simulée : supprimez d'abord ses simulations."
+    );
+  }
+
+  await prisma.readyDeal.deleteMany({ where: { id: readyDealId } });
+
+  revalidatePath("/animation/affaires");
+  revalidatePath("/animation");
+  redirect(affairesHref(context));
+}
