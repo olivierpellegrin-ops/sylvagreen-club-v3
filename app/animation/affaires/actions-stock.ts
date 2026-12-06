@@ -17,6 +17,7 @@ import {
 } from "@/lib/readyDeals";
 import { buildStandardSchedule, standardPartCents } from "@/lib/engine/schedule";
 import { affairesHref, formContext, parseDealForm } from "@/lib/dealForm";
+import { canSimulateReadyDeal } from "@/lib/dealGuards";
 
 // Actions du stock tampon (chantier affaires : G1 import d'essai, G2
 // simulation, G3 pop-up d'édition BO-10 v2) :
@@ -155,7 +156,7 @@ export async function simulateReadyDealAction(
   if (!readyDeal) {
     throw new Error("Affaire du stock introuvable.");
   }
-  if (readyDeal.status !== "READY") {
+  if (!canSimulateReadyDeal(readyDeal.status)) {
     throw new Error(
       "Pas d'édition, pas de simulation : cette affaire est NOUVELLE, éditez-la et enregistrez-la d'abord."
     );

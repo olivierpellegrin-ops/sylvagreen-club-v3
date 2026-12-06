@@ -8,6 +8,7 @@ import { bumpRevision } from "@/lib/realtime";
 import { prisma, withSessionLock } from "@/lib/db";
 import { buildStandardSchedule, standardPartCents } from "@/lib/engine/schedule";
 import { affairesHref, formContext, parseDealForm } from "@/lib/dealForm";
+import { canForceCloseDeal, canReopenDeal, isDealEditable } from "@/lib/dealGuards";
 
 // Actions des affaires SIMULÉES du club (brique G3, pop-up bloquante
 // BO-10 v2, spec §6.3) : la sauvegarde d'une affaire éditable
@@ -111,11 +112,11 @@ export async function updateDealAction(
         where: { dealId: deal.id },
       });
     }
-    const editable =
-      deal.status === "PROGRAMMED" ||
-      (deal.status === "OPEN" &&
-        positionsCount === 0 &&
-        transactionsCount === 0);
+    const editable = isDealEditable(
+      deal.status,
+      positionsCount,
+      transactionsCount
+    );
     if (!editable) {
       throw new Error(
         "Seule une affaire sans souscription vivante peut être éditée : des joueurs y ont déjà pris position."
@@ -205,7 +206,7 @@ export async function forceCloseDealAction(dealId: string): Promise<void> {
     if (!deal || deal.sessionId !== sessionId) {
       throw new Error("Affaire inconnue dans cette session.");
     }
-    if (deal.status !== "OPEN") {
+    if (!canForceCloseDeal(deal.status)) {
       throw new Error("Seule une affaire ouverte peut être clôturée.");
     }
 
@@ -246,7 +247,7 @@ export async function reopenDealAction(dealId: string): Promise<void> {
       (sum, position) => sum + position.investedCents,
       0
     );
-    if (deal.status !== "CLOSED" || souscritCents >= deal.targetAmountCents) {
+    if (!canReopenDeal(deal.status, souscritCents, deal.targetAmountCents)) {
       throw new Error(
         "Seule une affaire clôturée sous 100 % (forçage animateur) peut être rouverte."
       );

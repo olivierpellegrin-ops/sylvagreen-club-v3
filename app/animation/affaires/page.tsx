@@ -6,6 +6,11 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { maxSubscribers } from "@/lib/engine/projection";
 import {
+  canForceCloseDeal,
+  canReopenDeal,
+  isDealEditable,
+} from "@/lib/dealGuards";
+import {
   ADMIN_REGIONS,
   eventScriptItemSchema,
   filterReadyDeals,
@@ -396,11 +401,11 @@ export default async function AffairesPage({
       statutCls = "chip-open";
     }
 
-    const editable =
-      deal.status === "PROGRAMMED" ||
-      (deal.status === "OPEN" &&
-        deal.positions.length === 0 &&
-        deal.cashTransactions.length === 0);
+    const editable = isDealEditable(
+      deal.status,
+      deal.positions.length,
+      deal.cashTransactions.length
+    );
 
     return {
       id: deal.id,
@@ -606,10 +611,11 @@ export default async function AffairesPage({
     // s'édite jamais ici.
     const editable =
       isMine &&
-      (deal.status === "PROGRAMMED" ||
-        (deal.status === "OPEN" &&
-          deal.positions.length === 0 &&
-          deal._count.cashTransactions === 0));
+      isDealEditable(
+        deal.status,
+        deal.positions.length,
+        deal._count.cashTransactions
+      );
     const souscritCents = deal.positions.reduce(
       (sum, position) => sum + position.investedCents,
       0
@@ -621,9 +627,10 @@ export default async function AffairesPage({
             Math.round((souscritCents / deal.targetAmountCents) * 100)
           )
         : 0;
-    const canForceClose = isMine && deal.status === "OPEN";
+    const canForceClose = isMine && canForceCloseDeal(deal.status);
     const canReopen =
-      isMine && deal.status === "CLOSED" && souscritCents < deal.targetAmountCents;
+      isMine &&
+      canReopenDeal(deal.status, souscritCents, deal.targetAmountCents);
 
     const initial: EditorInitial = {
       name: deal.name,
