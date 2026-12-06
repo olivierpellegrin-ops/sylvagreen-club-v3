@@ -74,7 +74,7 @@ export function notationTable(seed: string, note: number): number[] {
       0
     );
     const min = Math.max(0, restant - capaciteApres);
-    const max = Math.min(NOTION_CRITERES[i].max, restant);
+    const max = Math.min(NOTATION_CRITERES[i].max, restant);
     const tirage =
       min >= max
         ? min
