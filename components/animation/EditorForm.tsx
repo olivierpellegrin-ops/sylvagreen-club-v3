@@ -75,6 +75,9 @@ const EVENT_ITEM_CLS: Record<string, string> = {
 const MAX_EVENTS = 5;
 
 interface EventDraft {
+  // Identité interne stable (NON soumise au serveur) : la sélection
+  // suit l'événement à travers les tris chronologiques.
+  uid: string;
   anchor: string;
   type: string;
   label: string;
@@ -82,8 +85,35 @@ interface EventDraft {
   param: string;
 }
 
+let eventUidSeq = 0;
+function newEventUid(): string {
+  eventUidSeq += 1;
+  return `e${eventUidSeq}`;
+}
+
 function emptyEvent(anchor: string): EventDraft {
-  return { anchor, type: "", label: "", transform: "DELAY", param: "" };
+  return {
+    uid: newEventUid(),
+    anchor,
+    type: "",
+    label: "",
+    transform: "DELAY",
+    param: "",
+  };
+}
+
+// Tri chronologique de la liste (retour Olivier 07/12) : la liste
+// est TOUJOURS classée par date d'apparition M+X et la numérotation
+// E1, E2, E3... est POSITIONNELLE — si l'ancien « E2 » passe devant,
+// il DEVIENT E1. Un mois vide ou non numérique part en fin de
+// liste (brouillon à compléter).
+function anchorKey(anchor: string): number {
+  const n = Number(anchor);
+  return anchor.trim() !== "" && Number.isFinite(n) ? n : 1_000_000;
+}
+
+function sortEvents(list: EventDraft[]): EventDraft[] {
+  return [...list].sort((a, b) => anchorKey(a.anchor) - anchorKey(b.anchor));
 }
 
 // Piste du mini-Gantt : une phase de l'échéancier standard.
@@ -168,17 +198,28 @@ export default function EditorForm({
   // plus de blocs fixes E1-E3 — une liste que l'animateur crée,
   // modifie et supprime, bornée à MAX_EVENTS. Un événement sans
   // type n'est pas retenu par le serveur à l'enregistrement.
+  // TOUJOURS TRIÉE par date d'apparition M+X : la numérotation
+  // E1-E5 est positionnelle et suit l'ordre chronologique.
   const [events, setEvents] = useState<EventDraft[]>(() =>
-    initial.events.slice(0, MAX_EVENTS).map((event) => ({ ...event }))
+    sortEvents(
+      initial.events.slice(0, MAX_EVENTS).map((event) => ({
+        ...event,
+        uid: newEventUid(),
+      }))
+    )
   );
-  // Événement sélectionné : le bloc d'édition UNIQUE en bas de la
-  // section se rafraîchit sur cette sélection (clic conteneur ou
-  // select E1-E5).
-  const [selectedEventIndex, setSelectedEventIndex] = useState(0);
+  // Événement sélectionné, suivi PAR IDENTITÉ (uid) : le tri peut
+  // déplacer la ligne dans la liste, la sélection la suit — le
+  // bloc d'édition UNIQUE en bas de section se rafraîchit dessus.
+  const [selectedEventUid, setSelectedEventUid] = useState<string | null>(
+    null
+  );
+  const selectedEventIndex = (() => {
+    const i = events.findIndex((event) => event.uid === selectedEventUid);
+    return i >= 0 ? i : events.length > 0 ? 0 : -1;
+  })();
   const selectedEvent =
-    selectedEventIndex >= 0 && selectedEventIndex < events.length
-      ? events[selectedEventIndex]
-      : null;
+    selectedEventIndex >= 0 ? events[selectedEventIndex] : null;
 
   // Pop-up des critères de notation (retour Olivier 06/12) : la
   // décomposition de la note /20 s'ouvre par-dessus la pop-up
@@ -392,24 +433,39 @@ export default function EditorForm({
   });
 
   function updateEvent(index: number, patch: Partial<EventDraft>) {
+    // Re-tri à chaque modification : changer le mois d'un événement
+    // le déplace dans la liste et renumérote les E en direct.
     setEvents((current) =>
-      current.map((event, i) => (i === index ? { ...event, ...patch } : event))
+      sortEvents(
+        current.map((event, i) =>
+          i === index ? { ...event, ...patch } : event
+        )
+      )
     );
   }
 
-  // Gestion classique de la liste (G3.5) : ajouter au bout, retirer
-  // n'importe où, la sélection suit.
+  // Gestion classique de la liste (G3.5) : ajouter à sa place dans
+  // l'ordre chronologique, retirer n'importe où — la sélection
+  // suit l'ÉVÉNEMENT (uid), pas la position.
   function addEvent() {
     if (events.length >= MAX_EVENTS) return;
-    setEvents((current) => [...current, emptyEvent("52")]);
-    setSelectedEventIndex(events.length);
+    const draft = emptyEvent("52");
+    setEvents((current) => sortEvents([...current, draft]));
+    setSelectedEventUid(draft.uid);
   }
 
   function removeEvent(index: number) {
-    setEvents((current) => current.filter((_, i) => i !== index));
-    setSelectedEventIndex((current) => {
-      if (index < current) return current - 1;
-      return Math.min(current, Math.max(0, events.length - 2));
+    const removed = events[index];
+    if (!removed) return;
+    setEvents((current) =>
+      current.filter((event) => event.uid !== removed.uid)
+    );
+    setSelectedEventUid((current) => {
+      if (current !== removed.uid) return current;
+      // La sélection retombe sur la position voisine (ou la
+      // dernière ligne, ou rien si la liste est vide).
+      const next = events[Math.min(index, events.length - 2)];
+      return next ? next.uid : null;
     });
   }
 
@@ -772,12 +828,12 @@ export default function EditorForm({
                     }
                     onClick={(e) => {
                       e.preventDefault();
-                      setSelectedEventIndex(index);
+                      setSelectedEventUid(event.uid);
                     }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        setSelectedEventIndex(index);
+                        setSelectedEventUid(event.uid);
                       }
                     }}
                     title="Cliquer pour afficher cet événement dans le bloc de modification ci-dessous."
@@ -809,14 +865,16 @@ export default function EditorForm({
             {selectedEvent ? (
               <div
                 className="ed-ev ed-ev-edit"
-                key={`ev-edit-${selectedEventIndex}`}
+                key={`ev-edit-${selectedEvent.uid}`}
               >
                 <label className="field ed-ev-slot">
                   Événement
                   <select
                     value={String(selectedEventIndex)}
                     onChange={(e) =>
-                      setSelectedEventIndex(Number(e.target.value))
+                      setSelectedEventUid(
+                        events[Number(e.target.value)]?.uid ?? null
+                      )
                     }
                   >
                     {events.map((event, index) => (
