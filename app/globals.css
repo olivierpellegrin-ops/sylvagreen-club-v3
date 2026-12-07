@@ -2546,7 +2546,10 @@ h1 {
 
 .bo-btn:disabled {
   opacity: 0.55;
-  cursor: default;
+  /* Curseur « interdit » (G5) : le bouton est coupé, l'explication
+     vit sur le span englobant (Chrome/Edge n'affiche pas le title
+     d'un bouton disabled). */
+  cursor: not-allowed;
 }
 
 /* Pastilles de statut (maquette .dot) : verte = confirmé/ok,
