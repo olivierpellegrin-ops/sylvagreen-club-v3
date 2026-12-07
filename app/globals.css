@@ -4263,13 +4263,9 @@ button.sg-pending:disabled {
   flex: 1;
 }
 
-/* (5) Retour Olivier 07/12 : « Détail du calcul » passe sous la ligne
-   note/risque, poussé à droite de la carte d'identité. */
-.ed-note-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 2px;
-}
+/* (5) Retour Olivier 07/12 : « Détail du calcul » remonte AU NIVEAU du
+   champ note (dans .note-field-row), plus de rangée dédiée sous
+   Coup de cœur. */
 
 .notation-trigger {
   flex-shrink: 0;

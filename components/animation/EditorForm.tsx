@@ -535,6 +535,33 @@ export default function EditorForm({
                     required
                     defaultValue={initial.credibilityNote}
                   />
+                  {/* Retour Olivier 07/12 : « Détail du calcul » REMONTE
+                      au niveau du champ note (plus de rangée dédiée
+                      sous Coup de cœur, qui gaspillait la hauteur).
+                      Lien (pas un <button>) : il doit rester actif en
+                      lecture seule R4 — le fieldset disabled et le
+                      pointer-events de l'état 3 ne coupent pas un
+                      élément non-formulaire (voir .notation-trigger
+                      dans globals.css). */}
+                  <a
+                    href="#"
+                    role="button"
+                    tabIndex={0}
+                    className="notation-trigger"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      openNotation();
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        openNotation();
+                      }
+                    }}
+                    title="Ouvrir le détail du calcul de la note de crédibilité de cette affaire (lecture seule)."
+                  >
+                    Détail du calcul
+                  </a>
                 </span>
               </label>
               <label className="field">
@@ -553,34 +580,6 @@ export default function EditorForm({
                   defaultChecked={initial.isCoupDeCoeur}
                 />
               </label>
-            </div>
-            {/* Retour Olivier 07/12 : le détail du calcul de la note
-                passe SOUS la ligne note/risque, aligné à droite — il ne
-                faut plus qu'il semble attaché au champ note. Lien (pas
-                un <button>) : il doit rester actif en lecture seule R4 —
-                le fieldset disabled et le pointer-events de l'état 3 ne
-                coupent pas un élément non-formulaire (voir
-                .notation-trigger dans globals.css). */}
-            <div className="ed-note-actions">
-              <a
-                href="#"
-                role="button"
-                tabIndex={0}
-                className="notation-trigger"
-                onClick={(event) => {
-                  event.preventDefault();
-                  openNotation();
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    openNotation();
-                  }
-                }}
-                title="Ouvrir le détail du calcul de la note de crédibilité de cette affaire (lecture seule)."
-              >
-                Détail du calcul
-              </a>
             </div>
             <label className="field">
               Région administrative
