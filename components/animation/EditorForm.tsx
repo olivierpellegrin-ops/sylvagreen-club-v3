@@ -192,12 +192,11 @@ export default function EditorForm({
     setNotationNote(note);
   };
 
-  // Calibrage moteur (convention S5) : en crédit-bail, le montant
-  // souscrit est l'acompte du montage (10 % de l'équipement) ; en
-  // capital ou participatif, la levée ou le prêt saisi.
-  const targetCents = Math.round(
-    type === "CREDIT_BAIL" ? amountEuros * 10 : amountEuros * 100
-  );
+  // Calibrage moteur (retour Olivier 07/12) : le champ est le MONTANT
+  // SOUSCRIT en euros, identique au « Montant souscrit » du FO (acompte
+  // du montage en crédit-bail, levée ou prêt sinon) — conversion
+  // centimes ×100 pour tous les types.
+  const targetCents = Math.round(amountEuros * 100);
   const partCents = standardPartCents(targetCents);
   const miseCents = type === "CREDIT_BAIL" ? partCents * 2 : partCents;
 
@@ -380,10 +379,10 @@ export default function EditorForm({
 
   const amountLabel =
     type === "CREDIT_BAIL"
-      ? "Montant de l'équipement (€ HT)"
+      ? "Montant souscrit (acompte du montage) (€)"
       : type === "CAPITAL"
-        ? "Montant de la levée (€)"
-        : "Montant du prêt (€)";
+        ? "Montant souscrit (levée de fonds) (€)"
+        : "Montant souscrit (prêt participatif) (€)";
 
   function updateEvent(index: number, patch: Partial<EventDraft>) {
     setEvents((current) =>
@@ -457,30 +456,6 @@ export default function EditorForm({
                     required
                     defaultValue={initial.credibilityNote}
                   />
-                  {/* Lien (pas un <button>) : il doit rester actif en
-                      lecture seule R4 — le fieldset disabled et le
-                      pointer-events de l'état 3 ne coupent pas un
-                      élément non-formulaire (voir .notation-trigger
-                      dans globals.css). */}
-                  <a
-                    href="#"
-                    role="button"
-                    tabIndex={0}
-                    className="notation-trigger"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      openNotation();
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        openNotation();
-                      }
-                    }}
-                    title="Ouvrir le tableau des critères de notation de cette affaire (lecture seule)."
-                  >
-                    Détail
-                  </a>
                 </span>
               </label>
               <label className="field">
@@ -499,6 +474,34 @@ export default function EditorForm({
                   defaultChecked={initial.isCoupDeCoeur}
                 />
               </label>
+            </div>
+            {/* Retour Olivier 07/12 : le détail du calcul de la note
+                passe SOUS la ligne note/risque, aligné à droite — il ne
+                faut plus qu'il semble attaché au champ note. Lien (pas
+                un <button>) : il doit rester actif en lecture seule R4 —
+                le fieldset disabled et le pointer-events de l'état 3 ne
+                coupent pas un élément non-formulaire (voir
+                .notation-trigger dans globals.css). */}
+            <div className="ed-note-actions">
+              <a
+                href="#"
+                role="button"
+                tabIndex={0}
+                className="notation-trigger"
+                onClick={(event) => {
+                  event.preventDefault();
+                  openNotation();
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    openNotation();
+                  }
+                }}
+                title="Ouvrir le détail du calcul de la note de crédibilité de cette affaire (lecture seule)."
+              >
+                Détail du calcul
+              </a>
             </div>
             <label className="field">
               Région administrative

@@ -14,9 +14,10 @@ import { z } from "zod";
 import { ADMIN_REGIONS } from "./readyDeals";
 
 // Champs principaux de la carte d'identité + du calibrage. Le montant
-// est saisi en EUROS (convention S5 : équipement HT en crédit-bail,
-// levée ou prêt en capital / participatif) et converti en centimes
-// par chaque action selon son type.
+// est le MONTANT SOUSCRIT en euros (retour Olivier 07/12) : identique
+// au « Montant souscrit » affiché aux joueurs (acompte du montage en
+// crédit-bail, levée ou prêt sinon), converti en centimes (×100)
+// partout, sans distinguer par type.
 export const dealFormSchema = z.object({
   name: z.string().trim().min(3, "Nom de l'affaire requis."),
   beneficiary: z.string().trim().min(3, "Bénéficiaire requis."),

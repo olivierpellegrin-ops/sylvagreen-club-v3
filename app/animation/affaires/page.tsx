@@ -156,14 +156,13 @@ function readyDealToEditorInitial(
     credibilityNote: readyDeal.credibilityNote ?? 0,
     riskProfile: readyDeal.riskLevel ?? "B",
     isCoupDeCoeur: readyDeal.favourite,
+    // Montant souscrit en euros (retour Olivier 07/12) : ÷100 pour
+    // tous les types, comme le FO (l'ancienne dérivation crédit-bail
+    // ÷1000 affichait 7 200 € au lieu de 72 000 € sur Lesbats).
     amountEuros:
       readyDeal.targetAmountCents === null
         ? 0
-        : Math.round(
-            (readyDeal.productType ?? "CREDIT_BAIL") === "CREDIT_BAIL"
-              ? readyDeal.targetAmountCents / 1000
-              : readyDeal.targetAmountCents / 100
-          ),
+        : Math.round(readyDeal.targetAmountCents / 100),
     durationMonths: readyDeal.durationMonths ?? 0,
     expectedTriPercent: readyDeal.targetIrr ?? 0,
     appearAtStep: readyDeal.appearAtStep,
@@ -641,10 +640,9 @@ export default async function AffairesPage({
       credibilityNote: deal.credibilityNote,
       riskProfile: deal.riskProfile,
       isCoupDeCoeur: deal.isCoupDeCoeur,
-      amountEuros:
-        deal.type === "CREDIT_BAIL"
-          ? Math.round(deal.targetAmountCents / 1000)
-          : Math.round(deal.targetAmountCents / 100),
+      // Montant souscrit en euros (retour Olivier 07/12) : ÷100
+      // pour tous les types, comme le FO.
+      amountEuros: Math.round(deal.targetAmountCents / 100),
       durationMonths: deal.durationMonths,
       expectedTriPercent: deal.expectedTriPercent,
       appearAtStep: deal.appearAtStep,
