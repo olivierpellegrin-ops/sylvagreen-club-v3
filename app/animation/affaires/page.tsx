@@ -481,27 +481,32 @@ export default async function AffairesPage({
       Dupliquer
     </PendingButton>
   );
+  // Chrome/Edge n'affichent PAS l'infobulle title d'un bouton
+  // disabled (constat G5, 07/12) : le title vit sur un <span>
+  // englobant, qui reçoit le survol même bouton coupé.
   const disabledForceClose = (
     title: string
   ) => (
-    <button
-      type="button"
-      className="bo-btn ghost small"
-      disabled
-      title={title}
-    >
-      Forcer la clôture
-    </button>
+    <span title={title}>
+      <button
+        type="button"
+        className="bo-btn ghost small"
+        disabled
+      >
+        Forcer la clôture
+      </button>
+    </span>
   );
   const disabledReopen = (title: string) => (
-    <button
-      type="button"
-      className="bo-btn ghost small"
-      disabled
-      title={title}
-    >
-      Rouvrir
-    </button>
+    <span title={title}>
+      <button
+        type="button"
+        className="bo-btn ghost small"
+        disabled
+      >
+        Rouvrir
+      </button>
+    </span>
   );
 
   // ----- Rendu de la pop-up : une seule des deux sources -----
@@ -555,14 +560,15 @@ export default async function AffairesPage({
                     {disabledForceClose("Réservé aux affaires simulées ouvertes du club.")}
                     {disabledReopen("Réservé aux affaires simulées closes sous 100 %.")}
                     {isNew ? (
-                      <button
-                        type="button"
-                        className="bo-btn small"
-                        disabled
-                        title="Éditez et enregistrez l'échéancier avant de simuler."
-                      >
-                        Simuler dans ce club
-                      </button>
+                      <span title="Éditez et enregistrez l'échéancier avant de simuler.">
+                        <button
+                          type="button"
+                          className="bo-btn small"
+                          disabled
+                        >
+                          Simuler dans ce club
+                        </button>
+                      </span>
                     ) : (
                       <PendingButton
                         type="submit"
@@ -754,14 +760,15 @@ export default async function AffairesPage({
                         Supprimer
                       </Link>
                     ) : null}
-                    <button
-                      type="button"
-                      className="bo-btn small"
-                      disabled
-                      title="Déjà simulée dans ce club (une copie par club)."
-                    >
-                      Simuler dans ce club
-                    </button>
+                    <span title="Déjà simulée dans ce club (une copie par club).">
+                      <button
+                        type="button"
+                        className="bo-btn small"
+                        disabled
+                      >
+                        Simuler dans ce club
+                      </button>
+                    </span>
                   </div>
                   <div className="foot-right">
                     <span className="note">
@@ -777,14 +784,15 @@ export default async function AffairesPage({
                         Enregistrer l&apos;affaire
                       </PendingButton>
                     ) : (
-                      <button
-                        type="button"
-                        className="bo-btn small"
-                        disabled
-                        title="Le journal des joueurs fait foi."
-                      >
-                        Enregistrer l&apos;affaire
-                      </button>
+                      <span title="Le journal des joueurs fait foi.">
+                        <button
+                          type="button"
+                          className="bo-btn small"
+                          disabled
+                        >
+                          Enregistrer l&apos;affaire
+                        </button>
+                      </span>
                     )}
                   </div>
                 </div>
@@ -1119,14 +1127,15 @@ export default async function AffairesPage({
                           Éditer
                         </Link>
                         {isNew ? (
-                          <button
-                            type="button"
-                            className="bo-btn small"
-                            disabled
-                            title="Garde R1 — pas d'édition, pas de simulation : éditez et enregistrez l'affaire avant de la simuler."
-                          >
-                            Simuler dans ce club
-                          </button>
+                          <span title="Garde R1 — pas d'édition, pas de simulation : éditez et enregistrez l'affaire avant de la simuler.">
+                            <button
+                              type="button"
+                              className="bo-btn small"
+                              disabled
+                            >
+                              Simuler dans ce club
+                            </button>
+                          </span>
                         ) : (
                           <form
                             action={simulateReadyDealAction.bind(
