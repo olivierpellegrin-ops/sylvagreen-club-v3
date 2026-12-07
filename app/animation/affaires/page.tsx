@@ -144,7 +144,7 @@ function readyDealToEditorInitial(
   // éditeur malveillant).
   const parsedScript = eventScriptItemSchema
     .array()
-    .max(3)
+    .max(5)
     .safeParse(readyDeal.eventScript ?? []);
   const script = parsedScript.success ? parsedScript.data : [];
   return {
@@ -649,7 +649,7 @@ export default async function AffairesPage({
       region: deal.region,
       events: [...deal.events]
         .sort((a, b) => a.anchorMonth - b.anchorMonth)
-        .slice(0, 3)
+        .slice(0, 5)
         .map((event) => ({
           anchor: String(event.anchorMonth),
           type: event.type,

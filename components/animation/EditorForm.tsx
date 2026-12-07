@@ -56,17 +56,23 @@ const TRANSFORM_LABELS: Record<string, string> = {
   CLOSE: "clôturer",
 };
 
-// Couleur de pastille du script selon le type d'événement (code
-// couleur maquette : orange = aléa retardant, rouge = perte
-// ponctuelle, vert = succès / sortie).
-const EVENT_PILL: Record<string, string> = {
-  RETARD: "pill-ev-o",
-  SUSPEND: "pill-ev-o",
-  DEFAUT: "pill-ev-r",
-  SINISTRE: "pill-ev-r",
-  SUCCES: "pill-ev-g",
-  SORTIE: "pill-ev-g",
+// Couleur du conteneur dans la liste des événements (retour Olivier
+// 07/12, G3.5), même code couleur maquette : orange = aléa
+// retardant, rouge = perte ponctuelle, vert = succès / sortie.
+const EVENT_ITEM_CLS: Record<string, string> = {
+  RETARD: "ev-item--o",
+  SUSPEND: "ev-item--o",
+  DEFAUT: "ev-item--r",
+  SINISTRE: "ev-item--r",
+  SUCCES: "ev-item--g",
+  SORTIE: "ev-item--g",
 };
+
+// Script d'événements en LISTE (retour Olivier 07/12, G3.5) :
+// création / modification / suppression au fil de l'eau, bornée à
+// E1-E5 (l'ancien éditeur affichait 3 blocs fixes ; en mode actif,
+// un autre back-office mettra cette liste à jour automatiquement).
+const MAX_EVENTS = 5;
 
 interface EventDraft {
   anchor: string;
@@ -158,13 +164,21 @@ export default function EditorForm({
   // Apparition au catalogue : contrôlée pour recalculer le détail du
   // montage financier en direct quand l'animateur change de jalon.
   const [appearAtStep, setAppearAtStep] = useState(initial.appearAtStep);
-  const [events, setEvents] = useState<EventDraft[]>(() => {
-    const drafts = initial.events.slice(0, 3).map((event) => ({ ...event }));
-    while (drafts.length < 3) {
-      drafts.push(emptyEvent("52"));
-    }
-    return drafts;
-  });
+  // Liste dynamique d'événements (retour Olivier 07/12, G3.5) :
+  // plus de blocs fixes E1-E3 — une liste que l'animateur crée,
+  // modifie et supprime, bornée à MAX_EVENTS. Un événement sans
+  // type n'est pas retenu par le serveur à l'enregistrement.
+  const [events, setEvents] = useState<EventDraft[]>(() =>
+    initial.events.slice(0, MAX_EVENTS).map((event) => ({ ...event }))
+  );
+  // Événement sélectionné : le bloc d'édition UNIQUE en bas de la
+  // section se rafraîchit sur cette sélection (clic conteneur ou
+  // select E1-E5).
+  const [selectedEventIndex, setSelectedEventIndex] = useState(0);
+  const selectedEvent =
+    selectedEventIndex >= 0 && selectedEventIndex < events.length
+      ? events[selectedEventIndex]
+      : null;
 
   // Pop-up des critères de notation (retour Olivier 06/12) : la
   // décomposition de la note /20 s'ouvre par-dessus la pop-up
@@ -381,6 +395,22 @@ export default function EditorForm({
     setEvents((current) =>
       current.map((event, i) => (i === index ? { ...event, ...patch } : event))
     );
+  }
+
+  // Gestion classique de la liste (G3.5) : ajouter au bout, retirer
+  // n'importe où, la sélection suit.
+  function addEvent() {
+    if (events.length >= MAX_EVENTS) return;
+    setEvents((current) => [...current, emptyEvent("52")]);
+    setSelectedEventIndex(events.length);
+  }
+
+  function removeEvent(index: number) {
+    setEvents((current) => current.filter((_, i) => i !== index));
+    setSelectedEventIndex((current) => {
+      if (index < current) return current - 1;
+      return Math.min(current, Math.max(0, events.length - 2));
+    });
   }
 
   const scale = Math.max(durationMonths, 1);
@@ -685,47 +715,145 @@ export default function EditorForm({
 
           <section className="card">
             <h2 className="card-t">Script d&apos;événements</h2>
-            <div className="ed-pills">
-              {events.map((event, index) =>
-                event.type ? (
-                  <span
-                    key={index}
-                    className={`pill ${EVENT_PILL[event.type] ?? ""}`}
+            {/* Retour Olivier 07/12 (G3.5) : gestion classique d'une
+                LISTE d'événements (le mode actif la mettra à jour
+                automatiquement) — conteneurs cliquables + UN SEUL
+                bloc d'édition générique rafraîchi par la sélection.
+                Les événements NON sélectionnés restent portés par
+                des champs cachés : l'Enregistrer soumet le script
+                complet, pas seulement l'événement affiché. */}
+            {events.map((event, index) =>
+              index === selectedEventIndex ? null : (
+                <span key={`ev-hidden-${index}`}>
+                  <input
+                    type="hidden"
+                    name={`ev${index + 1}Anchor`}
+                    value={event.anchor}
+                  />
+                  <input
+                    type="hidden"
+                    name={`ev${index + 1}Type`}
+                    value={event.type}
+                  />
+                  <input
+                    type="hidden"
+                    name={`ev${index + 1}Transform`}
+                    value={event.transform}
+                  />
+                  <input
+                    type="hidden"
+                    name={`ev${index + 1}Param`}
+                    value={event.param}
+                  />
+                  <input
+                    type="hidden"
+                    name={`ev${index + 1}Label`}
+                    value={event.label}
+                  />
+                </span>
+              )
+            )}
+            <div className="ev-list">
+              {events.length === 0 ? (
+                <p className="muted small" style={{ margin: "0" }}>
+                  Aucun événement dans le script de cette affaire.
+                </p>
+              ) : (
+                events.map((event, index) => (
+                  <a
+                    href="#"
+                    role="button"
+                    tabIndex={0}
+                    key={`ev-item-${index}`}
+                    className={
+                      "ev-item " +
+                      (EVENT_ITEM_CLS[event.type] ?? "") +
+                      (index === selectedEventIndex ? " sel" : "")
+                    }
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setSelectedEventIndex(index);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setSelectedEventIndex(index);
+                      }
+                    }}
+                    title="Cliquer pour afficher cet événement dans le bloc de modification ci-dessous."
                   >
-                    E{index + 1} · M+{event.anchor || "?"} :{" "}
-                    {event.label || event.type}
-                  </span>
-                ) : null
+                    <span className="ev-item-n">E{index + 1}</span>
+                    <span className="ev-item-t">
+                      M+{event.anchor || "?"} :{" "}
+                      {event.label || event.type || "(à compléter)"}
+                    </span>
+                  </a>
+                ))
               )}
             </div>
-            <p className="muted small" style={{ margin: "0 0 8px" }}>
-              Chaque événement est une transformation de l&apos;échéancier
-              (décaler / suspendre / réduire / augmenter / clôturer), jamais
-              un chiffre brut. Le dosage global de la session reste « plutôt
-              favorable avec pertes ponctuelles ».
-            </p>
-            {events.map((event, index) => (
-              <div className="ed-ev" key={index}>
-                <span className="ed-ev-n">E{index + 1}</span>
+            <div className="ev-addrow">
+              <button
+                type="button"
+                className="bo-btn"
+                disabled={events.length >= MAX_EVENTS}
+                onClick={addEvent}
+              >
+                + Nouvel événement
+              </button>
+              {events.length >= MAX_EVENTS ? (
+                <span className="muted small">
+                  Maximum {MAX_EVENTS} événements.
+                </span>
+              ) : null}
+            </div>
+            {selectedEvent ? (
+              <div
+                className="ed-ev ed-ev-edit"
+                key={`ev-edit-${selectedEventIndex}`}
+              >
+                <label className="field ed-ev-slot">
+                  Événement
+                  <select
+                    value={String(selectedEventIndex)}
+                    onChange={(e) =>
+                      setSelectedEventIndex(Number(e.target.value))
+                    }
+                  >
+                    {events.map((event, index) => (
+                      <option key={index} value={String(index)}>
+                        E{index + 1} · M+{event.anchor || "?"}
+                        {event.label ? ` : ${event.label.slice(0, 36)}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <label className="field">
                   Mois (M+)
                   <input
-                    name={`ev${index + 1}Anchor`}
+                    name={`ev${selectedEventIndex + 1}Anchor`}
                     type="number"
                     min={0}
                     max={360}
-                    value={event.anchor}
-                    onChange={(e) => updateEvent(index, { anchor: e.target.value })}
+                    value={selectedEvent.anchor}
+                    onChange={(e) =>
+                      updateEvent(selectedEventIndex, {
+                        anchor: e.target.value,
+                      })
+                    }
                   />
                 </label>
                 <label className="field">
                   Type
                   <select
-                    name={`ev${index + 1}Type`}
-                    value={event.type}
-                    onChange={(e) => updateEvent(index, { type: e.target.value })}
+                    name={`ev${selectedEventIndex + 1}Type`}
+                    value={selectedEvent.type}
+                    onChange={(e) =>
+                      updateEvent(selectedEventIndex, {
+                        type: e.target.value,
+                      })
+                    }
                   >
-                    <option value="">(aucun)</option>
+                    <option value="">(à choisir)</option>
                     {EVENT_TYPES.map((value) => (
                       <option key={value} value={value}>
                         {value}
@@ -736,9 +864,13 @@ export default function EditorForm({
                 <label className="field">
                   Transformation
                   <select
-                    name={`ev${index + 1}Transform`}
-                    value={event.transform}
-                    onChange={(e) => updateEvent(index, { transform: e.target.value })}
+                    name={`ev${selectedEventIndex + 1}Transform`}
+                    value={selectedEvent.transform}
+                    onChange={(e) =>
+                      updateEvent(selectedEventIndex, {
+                        transform: e.target.value,
+                      })
+                    }
                   >
                     {TRANSFORMS.map((value) => (
                       <option key={value} value={value}>
@@ -750,26 +882,49 @@ export default function EditorForm({
                 <label className="field">
                   Paramètre
                   <input
-                    name={`ev${index + 1}Param`}
+                    name={`ev${selectedEventIndex + 1}Param`}
                     type="number"
                     min={0}
                     max={120}
                     step={1}
-                    value={event.param}
-                    onChange={(e) => updateEvent(index, { param: e.target.value })}
+                    value={selectedEvent.param}
+                    onChange={(e) =>
+                      updateEvent(selectedEventIndex, {
+                        param: e.target.value,
+                      })
+                    }
                   />
                 </label>
                 <label className="field ed-ev-label">
                   Libellé révélé aux joueurs
                   <input
-                    name={`ev${index + 1}Label`}
-                    value={event.label}
-                    onChange={(e) => updateEvent(index, { label: e.target.value })}
+                    name={`ev${selectedEventIndex + 1}Label`}
+                    value={selectedEvent.label}
+                    onChange={(e) =>
+                      updateEvent(selectedEventIndex, {
+                        label: e.target.value,
+                      })
+                    }
                     placeholder="Ex. Le fournisseur annonce un retard de livraison."
                   />
                 </label>
+                <button
+                  type="button"
+                  className="bo-btn danger ev-del"
+                  onClick={() => removeEvent(selectedEventIndex)}
+                  title="Retirer cet événement du script — l'Enregistrer confirme la suppression, l'Annuler restaure le script d'origine."
+                >
+                  Supprimer cet événement
+                </button>
               </div>
-            ))}
+            ) : null}
+            <p className="muted small" style={{ margin: "8px 0 0" }}>
+              Chaque événement est une transformation de l&apos;échéancier
+              (décaler / suspendre / réduire / augmenter / clôturer), jamais
+              un chiffre brut. Enregistrer valide la création ou la
+              modification du script ; Annuler restaure le script
+              d&apos;origine.
+            </p>
           </section>
         </div>
 

@@ -34,8 +34,9 @@ export const dealFormSchema = z.object({
 
 export type DealFormInput = z.infer<typeof dealFormSchema>;
 
-// Un événement épinglé du script E1-E3 (spec §6.3) : une
-// transformation de l'échéancier, jamais un chiffre brut.
+// Un événement épinglé du script E1-E5 (spec §6.3, étendu au
+// retour Olivier 07/12) : une transformation de l'échéancier,
+// jamais un chiffre brut.
 export const dealEventSchema = z.object({
   anchorMonth: z.coerce.number().int().min(0).max(360),
   type: z.enum(["RETARD", "DEFAUT", "SINISTRE", "SUCCES", "SORTIE"]),
@@ -78,7 +79,7 @@ export function parseDealEvent(
 }
 
 // Données validées prêtes à écrire : champs principaux, région
-// administrative (select contrôlé, spec §5) et script E1-E3.
+// administrative (select contrôlé, spec §5) et script E1-E5.
 export interface DealFormParsed {
   input: DealFormInput;
   region: string | null;
@@ -119,7 +120,7 @@ export function parseDealForm(formData: FormData): DealFormParsed | null {
     region = trimmed;
   }
 
-  const events = [1, 2, 3]
+  const events = [1, 2, 3, 4, 5]
     .map((index) => parseDealEvent(formData, index))
     .filter((event): event is DealEventInput => event !== null);
 

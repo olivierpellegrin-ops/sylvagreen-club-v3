@@ -103,7 +103,7 @@ describe("gamePushSchema (contrat d'entrée, spec §8)", () => {
     expect(parsed.success).toBe(true);
   });
 
-  it("refuse plus de trois événements dans le script", () => {
+  it("refuse plus de cinq événements dans le script", () => {
     const event = {
       anchorMonth: 12,
       type: "RETARD",
@@ -113,7 +113,14 @@ describe("gamePushSchema (contrat d'entrée, spec §8)", () => {
     };
     const parsed = gamePushSchema.safeParse({
       ...PUSH_EXEMPLE,
-      eventScript: [event, event, event, event],
+      eventScript: [
+        event,
+        event,
+        event,
+        event,
+        event,
+        event,
+      ],
     });
     expect(parsed.success).toBe(false);
   });
