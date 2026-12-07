@@ -4170,8 +4170,8 @@ button.sg-pending:disabled {
 
 /* ==========================================================================
    BO-10 v2 — Retours Olivier du 06/12 au matin (brique G3.2)
-   1. Toutes les périodes de simulation visibles : la table des
-      périodes du détail du montage a son propre scroller.
+   1. Toutes les périodes de simulation visibles (statique depuis
+      G3.4 : le scroller a été retiré au retour du 07/12).
    2. Suppression des affaires simulées + retrait du stock (mode
       actif) : pop-up de confirmation étroite et bouton danger.
    3. Région : indication du préremplissage Zoho CRM.
@@ -4179,26 +4179,9 @@ button.sg-pending:disabled {
       depuis la carte d'identité sans perdre le formulaire.
    ========================================================================== */
 
-/* (1) Scroller des périodes : toutes les fenêtres T0 → T4 puis
-   5 → 10 ans (et l'au-delà) restent atteignables, entête collante
-   pendant le défilement. */
-.ed-scroll {
-  max-height: 232px;
-  overflow: auto;
-  border: 1px solid var(--sg-line);
-  border-radius: 9px;
-}
-
-.ed-scroll .fin-table {
-  margin: 0;
-}
-
-.ed-scroll thead th {
-  position: sticky;
-  top: 0;
-  background: #f8fafc;
-  z-index: 1;
-}
+/* (1) Périodes (retour Olivier 07/12, G3.4) : scroller SUPPRIMÉ —
+   la table T0 → T4 puis 5 → 10 ans reste entièrement visible en
+   statique, la pop-up défile en bloc (aucune règle nécessaire). */
 
 /* (2) Bouton danger (Supprimer) : contour rouge, jamais de rouge
    plein avant la confirmation. */
