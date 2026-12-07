@@ -377,13 +377,6 @@ export default function EditorForm({
     );
   });
 
-  const amountLabel =
-    type === "CREDIT_BAIL"
-      ? "Montant souscrit (acompte du montage) (€)"
-      : type === "CAPITAL"
-        ? "Montant souscrit (levée de fonds) (€)"
-        : "Montant souscrit (prêt participatif) (€)";
-
   function updateEvent(index: number, patch: Partial<EventDraft>) {
     setEvents((current) =>
       current.map((event, i) => (i === index ? { ...event, ...patch } : event))
@@ -523,19 +516,22 @@ export default function EditorForm({
 
           <section className="card">
             <h2 className="card-t">Calibrage</h2>
-            <label className="field">
-              {amountLabel}
-              <input
-                name="amountEuros"
-                type="number"
-                min={1}
-                step={100}
-                required
-                value={amountEuros}
-                onChange={(event) => setAmountEuros(Number(event.target.value) || 0)}
-              />
-            </label>
+            {/* Retour Olivier 07/12 (G3.4) : libellés courts,
+                montant + durée + TRI collés sur UNE ligne,
+                apparition au catalogue remonte juste dessous. */}
             <div className="ed-row">
+              <label className="field">
+                Montant (€)
+                <input
+                  name="amountEuros"
+                  type="number"
+                  min={1}
+                  step={100}
+                  required
+                  value={amountEuros}
+                  onChange={(event) => setAmountEuros(Number(event.target.value) || 0)}
+                />
+              </label>
               <label className="field">
                 Durée (mois)
                 <input
@@ -581,10 +577,12 @@ export default function EditorForm({
                 <option value="4">É5 (programmée)</option>
               </select>
             </label>
+            {/* Retour Olivier 07/12 (G3.4) : descriptions retirées,
+                seul le pourcentage reste à côté des montants. */}
             <table className="fin-table ed-kv-table">
               <tbody>
                 <tr>
-                  <td>Montant souscrit (acompte du montage / levée)</td>
+                  <td>Montant souscrit</td>
                   <td className="r">
                     <b>{euros(targetCents)}</b>
                   </td>
@@ -592,20 +590,19 @@ export default function EditorForm({
                 <tr>
                   <td>Part par souscripteur</td>
                   <td className="r">
-                    <b>{euros(partCents)}</b>
-                    {type === "CREDIT_BAIL" ? " (10 % de l'acompte)" : ""}
+                    <b>{euros(partCents)}</b> (10 %)
                   </td>
                 </tr>
                 <tr>
                   <td>Mise engagée par joueur</td>
                   <td className="r">
-                    <b>{euros(miseCents)}</b>
-                    {type === "CREDIT_BAIL" ? " (le double de la part)" : ""}
+                    <b>{euros(miseCents)}</b>{" "}
+                    ({type === "CREDIT_BAIL" ? "20" : "10"} %)
                   </td>
                 </tr>
                 <tr>
                   <td>Clôture</td>
-                  <td className="r">complétion à 100 % = close</td>
+                  <td className="r">complétion à 100 %</td>
                 </tr>
               </tbody>
             </table>
@@ -622,10 +619,10 @@ export default function EditorForm({
                       </td>
                     </tr>
                     <tr>
-                      <td>Gains sur la durée (nets de la souscription)</td>
+                      <td>Gain net sur la durée</td>
                       <td className="r">
-                        <b>{euros(detail.gainsCents)}</b>
-                        {" "}({detail.gainPct} % du souscrit)
+                        <b>{euros(detail.gainsCents)}</b>{" "}
+                        ({detail.gainPct} %)
                       </td>
                     </tr>
                     <tr>
@@ -639,39 +636,38 @@ export default function EditorForm({
                     </tr>
                   </tbody>
                 </table>
-                {/* Toutes les périodes restent visibles (retour
-                    Olivier 06/12) : la table a son propre scroller,
-                    entête collante pendant le défilement. */}
-                <div className="ed-scroll">
-                  <table className="fin-table ed-periodes">
-                    <thead>
-                      <tr>
-                        <th>Période</th>
-                        <th className="r">
-                          {type === "CAPITAL"
-                            ? "Encaissements"
-                            : "Loyers encaissés"}
-                        </th>
+                {/* Retour Olivier 07/12 (G3.4) : plus de scroller —
+                    la table des périodes (T0 → T4 puis 5 → 10 ans et
+                    l'au-delà) reste ENTIEREMENT visible en statique,
+                    la pop-up défile en bloc. */}
+                <table className="fin-table ed-periodes">
+                  <thead>
+                    <tr>
+                      <th>Période</th>
+                      <th className="r">
+                        {type === "CAPITAL"
+                          ? "Encaissements"
+                          : "Loyers encaissés"}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.periodes.map((periode) => (
+                      <tr key={periode.key}>
+                        <td>{periode.label}</td>
+                        <td className="r">
+                          {periode.encaisseCents > 0
+                            ? euros(periode.encaisseCents)
+                            : "—"}
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {detail.periodes.map((periode) => (
-                        <tr key={periode.key}>
-                          <td>{periode.label}</td>
-                          <td className="r">
-                            {periode.encaisseCents > 0
-                              ? euros(periode.encaisseCents)
-                              : "—"}
-                          </td>
-                        </tr>
-                      ))}
-                      <tr className="total">
-                        <td>Total</td>
-                        <td className="r">{euros(detail.encaissementsCents)}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+                    ))}
+                    <tr className="total">
+                      <td>Total</td>
+                      <td className="r">{euros(detail.encaissementsCents)}</td>
+                    </tr>
+                  </tbody>
+                </table>
                 <p className="muted small" style={{ margin: "6px 0 0" }}>
                   Échéancier théorique de l&apos;affaire, replacé depuis son
                   apparition sur les périodes de la simulation (T0 → T4 puis
