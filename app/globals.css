@@ -4412,3 +4412,104 @@ button.sg-pending:disabled {
     width: 64px;
   }
 }
+
+/* ==========================================================================
+   BO-10 v2 — Retour Olivier du 07/12 (brique G3.5) : script
+   d'événements en LISTE de conteneurs cliquables + bloc d'édition
+   UNIQUE rafraîchi par la sélection (E1-E5, création / modification
+   / suppression), préparation du mode actif où un autre back-office
+   mettra la liste à jour automatiquement.
+   ========================================================================== */
+
+.ev-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.ev-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  font-size: 12.5px;
+  color: inherit;
+  background: #ffffff;
+  border: 1px solid var(--sg-line);
+  border-left: 4px solid var(--sg-line);
+  border-radius: 9px;
+  padding: 7px 10px;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.ev-item:hover {
+  background: #f8fafc;
+}
+
+.ev-item.sel {
+  border-color: var(--sg-green);
+  border-left-color: var(--sg-green);
+  background: var(--sg-green-light);
+}
+
+/* Code couleur des conteneurs, identique aux pastilles : orange =
+   aléa retardant, rouge = perte ponctuelle, vert = succès / sortie. */
+.ev-item--o {
+  border-left-color: #fdba74;
+}
+
+.ev-item--r {
+  border-left-color: #f87171;
+}
+
+.ev-item--g {
+  border-left-color: var(--sg-green);
+}
+
+.ev-item-n {
+  font-weight: 800;
+  font-size: 12px;
+  color: var(--sg-green-dark);
+  flex-shrink: 0;
+}
+
+.ev-item-t {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ev-addrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+}
+
+.ed-ev-edit {
+  border: 1px dashed var(--sg-line);
+  border-radius: 9px;
+  padding: 8px 10px 10px;
+  margin: 0 0 4px;
+}
+
+.ed-ev-edit .ed-ev-slot select {
+  max-width: 240px;
+}
+
+.ev-del {
+  align-self: flex-end;
+}
+
+/* Lecture seule (affaire engagée) : les conteneurs sont des liens
+   (éléments non-formulaires), réactivés explicitement — on peut
+   consulter chaque événement du script, sans rien modifier. */
+.modal.ro .modal-fields .ev-item {
+  pointer-events: auto;
+  opacity: 1;
+}

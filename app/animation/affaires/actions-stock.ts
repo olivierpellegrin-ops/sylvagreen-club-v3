@@ -199,7 +199,7 @@ export async function simulateReadyDealAction(
   // venir de l'import, jamais d'un éditeur malveillant).
   const parsedScript = eventScriptItemSchema
     .array()
-    .max(3)
+    .max(5)
     .safeParse(readyDeal.eventScript ?? []);
   const events = parsedScript.success ? parsedScript.data : [];
 
@@ -422,7 +422,7 @@ async function loadReadyDuplicate(
   }
   const parsedScript = eventScriptItemSchema
     .array()
-    .max(3)
+    .max(5)
     .safeParse(readyDeal.eventScript ?? []);
   return {
     core: {

@@ -21,8 +21,9 @@ export const PRODUCT_TYPES = [
 ] as const;
 export type ProductTypeValue = (typeof PRODUCT_TYPES)[number];
 
-// Script d'événements E1-E3 sérialisé dans ReadyDeal.eventScript
-// (spec §6.3) : au plus trois transformations épinglées sur
+// Script d'événements E1-E5 sérialisé dans ReadyDeal.eventScript
+// (spec §6.3, étendu au retour Olivier 07/12) : au plus cinq
+// transformations épinglées sur
 // l'échéancier, mêmes règles de saisie que l'éditeur d'affaires.
 export const eventScriptItemSchema = z.object({
   anchorMonth: z.coerce.number().int().min(0).max(360),
@@ -72,7 +73,7 @@ export const gamePushSchema = z.object({
     .optional(),
   targetIrr: z.coerce.number().min(0).max(60).nullable().optional(),
   appearAtStep: z.coerce.number().int().min(0).max(4).optional(),
-  eventScript: z.array(eventScriptItemSchema).max(3).nullable().optional(),
+  eventScript: z.array(eventScriptItemSchema).max(5).nullable().optional(),
 });
 
 export type GamePushPayload = z.infer<typeof gamePushSchema>;
