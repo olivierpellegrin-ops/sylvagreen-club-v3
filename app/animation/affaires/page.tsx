@@ -555,7 +555,6 @@ export default async function AffairesPage({
                   <input type="hidden" name="club" value={selectedId} />
                   <input type="hidden" name="regionFilter" value={regionFilter} />
                   <div className="fact">
-                    <span className="note">Actions :</span>
                     {dupButton("ready", modalReadyDeal.id)}
                     {disabledForceClose("Réservé aux affaires simulées ouvertes du club.")}
                     {disabledReopen("Réservé aux affaires simulées closes sous 100 %.")}
@@ -586,11 +585,6 @@ export default async function AffairesPage({
                     )}
                   </div>
                   <div className="foot-right">
-                    <span className="note">
-                      {isNew
-                        ? "L'enregistrement d'une NOUVELLE la fait passer PRÊTE (verte, simulable)."
-                        : "L'enregistrement met à jour la fiche du stock ; l'échéancier reste régénéré à la simulation."}
-                    </span>
                     <Link href={closeHref} className="bo-btn ghost small">
                       Annuler
                     </Link>
@@ -723,7 +717,6 @@ export default async function AffairesPage({
                   <input type="hidden" name="club" value={selectedId} />
                   <input type="hidden" name="regionFilter" value={regionFilter} />
                   <div className="fact">
-                    <span className="note">Actions :</span>
                     {dupButton("deal", deal.id)}
                     {canForceClose ? (
                       <PendingButton
@@ -771,11 +764,6 @@ export default async function AffairesPage({
                     </span>
                   </div>
                   <div className="foot-right">
-                    <span className="note">
-                      {editable
-                        ? "L'enregistrement régénère l'échéancier standard et le script d'événements."
-                        : "Affaire engagée (positions ou écritures de trésorerie) : aucune modification possible. Dupliquer reste disponible."}
-                    </span>
                     <Link href={closeHref} className="bo-btn ghost small">
                       Annuler
                     </Link>

@@ -4114,11 +4114,12 @@ button.sg-pending:disabled {
   opacity: 0.62;
 }
 
-/* Pied de pop-up : actions centralisées à gauche (Dupliquer,
-   Forcer la clôture, Rouvrir, Simuler dans ce club), Enregistrer /
-   Annuler à droite. */
+/* Pied de pop-up sur UNE SEULE LIGNE (retour Olivier 07/12) : actions
+   à gauche (Dupliquer, Forcer la clôture, Rouvrir, Simuler dans ce
+   club), Annuler / Enregistrer tout à droite, plus aucune note de
+   texte — le bandeau est réduit à la hauteur des boutons. */
 .modal-foot {
-  padding: 13px 20px;
+  padding: 8px 16px;
   border-top: 1.5px solid var(--sg-line);
   display: flex;
   justify-content: space-between;
@@ -4133,11 +4134,6 @@ button.sg-pending:disabled {
   gap: 8px;
   flex-wrap: wrap;
   align-items: center;
-}
-
-.modal-foot .note {
-  font-size: 11px;
-  color: var(--sg-gray);
 }
 
 .modal-foot .foot-right {

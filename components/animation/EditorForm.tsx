@@ -754,11 +754,6 @@ export default function EditorForm({
                     </tr>
                   </tbody>
                 </table>
-                <p className="muted small" style={{ margin: "6px 0 0" }}>
-                  Échéancier théorique de l&apos;affaire, replacé depuis son
-                  apparition sur les périodes de la simulation (T0 → T4 puis
-                  5 → 10 ans), hors aléas et hors événements du script.
-                </p>
               </>
             ) : (
               <p className="muted small" style={{ margin: "6px 0 0" }}>
