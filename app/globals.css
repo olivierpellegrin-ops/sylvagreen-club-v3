@@ -4281,6 +4281,14 @@ button.sg-pending:disabled {
   flex: 1;
 }
 
+/* (5) Retour Olivier 07/12 : « Détail du calcul » passe sous la ligne
+   note/risque, poussé à droite de la carte d'identité. */
+.ed-note-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
 .notation-trigger {
   flex-shrink: 0;
   display: inline-block;

@@ -62,14 +62,11 @@ export async function updateDealAction(
   }
   const { input, region, isCoupDeCoeur, events } = parsed;
 
-  // Calibrage moteur (convention S5) : en crédit-bail, le montant
-  // souscrit est l'acompte du montage (10 % de l'équipement) ; en
-  // capital ou participatif, c'est la levée ou le prêt saisi.
-  const targetAmountCents = Math.round(
-    input.type === "CREDIT_BAIL"
-      ? input.amountEuros * 10
-      : input.amountEuros * 100
-  );
+  // Calibrage moteur (retour Olivier 07/12) : le champ du formulaire
+  // est le MONTANT SOUSCRIT en euros, identique au FO (acompte du
+  // montage en crédit-bail) — conversion centimes ×100 pour tous
+  // les types, plus aucune dérivation par type.
+  const targetAmountCents = Math.round(input.amountEuros * 100);
   const partPerSubscriberCents = standardPartCents(targetAmountCents);
 
   const schedule = buildStandardSchedule({
