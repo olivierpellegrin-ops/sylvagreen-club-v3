@@ -305,6 +305,8 @@ export default async function AffairesPage({
             name: true,
             sessionId: true,
             readyDealId: true,
+            // G5d : montant affiché dans la confirmation (même ligne).
+            targetAmountCents: true,
             positions: { select: { id: true } },
             _count: { select: { cashTransactions: true } },
           },
@@ -316,7 +318,13 @@ export default async function AffairesPage({
     supKind === "ready" && supId !== null
       ? await prisma.readyDeal.findUnique({
           where: { id: supId },
-          select: { id: true, name: true, region: true },
+          select: {
+            id: true,
+            name: true,
+            region: true,
+            // G5d : montant affiché dans la confirmation (même ligne).
+            targetAmountCents: true,
+          },
         })
       : null;
   const supReadyCopies =
