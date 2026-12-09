@@ -17,6 +17,7 @@ import {
   regionChips,
   sortReadyDeals,
 } from "@/lib/readyDeals";
+import { euros } from "@/lib/format";
 
 import BoShell from "@/components/animation/BoShell";
 import BoTabs from "@/components/animation/BoTabs";
@@ -583,6 +584,17 @@ export default async function AffairesPage({
                         Simuler dans ce club
                       </PendingButton>
                     )}
+                    {/* G5d (retour Olivier 09/12, spec §6.3) : retrait
+                        du stock centralisé dans la pop-up, même
+                        confirmation que le bouton Supprimer de la
+                        carte du stock. */}
+                    <Link
+                      href={supHref(context, `ready:${modalReadyDeal.id}`)}
+                      className="bo-btn danger small"
+                      title="Retirer définitivement cette affaire du stock global (mode actif) : une pop-up de confirmation s'ouvre."
+                    >
+                      Retirer du stock
+                    </Link>
                   </div>
                   <div className="foot-right">
                     <Link href={closeHref} className="bo-btn ghost small">
@@ -813,7 +825,8 @@ export default async function AffairesPage({
                   <span className="m-pill-ro">DÉFINITIF</span>
                 </div>
                 <span className="msub">
-                  affaire simulée · club {clubSession.name}
+                  affaire simulée · club {clubSession.name} · montant{" "}
+                  {euros(supDealValid.targetAmountCents)}
                 </span>
               </div>
               <span className="esc">Pop-up bloquante · Échap = Annuler</span>
@@ -895,6 +908,10 @@ export default async function AffairesPage({
                 </div>
                 <span className="msub">
                   affaire du stock · région {supReadyDeal.region ?? "inconnue"}
+                  {" · "}
+                  {supReadyDeal.targetAmountCents !== null
+                    ? `montant ${euros(supReadyDeal.targetAmountCents)}`
+                    : "montant à calibrer"}
                 </span>
               </div>
               <span className="esc">Pop-up bloquante · Échap = Annuler</span>
@@ -1189,14 +1206,23 @@ export default async function AffairesPage({
                 <div
                   key={ligne.id}
                   className={`sim${ligne.statut === "programmée" ? " prog" : ""}`}
-                  title="Cliquer le nom pour ouvrir la pop-up d'édition ; une affaire engagée s'ouvrira en lecture seule : le journal des joueurs fait foi."
                 >
+                  {/* G5d (retour Olivier 09/12, spec §6.2) : « clic sur
+                      un conteneur = éditer ». La zone note + identité +
+                      ligne d'info est un LIEN unique (.sim-edit en
+                      display:contents, la grille .sim ne change pas),
+                      les boutons restent hors du lien. Une affaire
+                      engagée s'ouvre en lecture seule : le journal des
+                      joueurs fait foi. */}
+                  <Link
+                    className="sim-edit"
+                    href={editHref(context, `deal:${ligne.id}`)}
+                    title="Ouvrir la pop-up d'édition ; une affaire engagée s'ouvrira en lecture seule : le journal des joueurs fait foi."
+                  >
                   <div className="note">{ligne.note}</div>
                   <div>
                     <div className="t">
-                      <Link href={editHref(context, `deal:${ligne.id}`)}>
-                        {ligne.nom}
-                      </Link>
+                      <span className="sim-name">{ligne.nom}</span>
                       {typeBadge(ligne.type)}
                       {ligne.isCoupDeCoeur ? (
                         <span className="badge b-coup">★ coup de cœur</span>
@@ -1218,7 +1244,15 @@ export default async function AffairesPage({
                       ) : null}
                     </div>
                   </div>
+                  </Link>
                   <div className="side">
+                    <Link
+                      href={editHref(context, `deal:${ligne.id}`)}
+                      className="bo-btn ghost small"
+                      title="Ouvrir la pop-up d'édition ; une affaire engagée s'ouvrira en lecture seule : le journal des joueurs fait foi."
+                    >
+                      Éditer
+                    </Link>
                     <span className={ligne.statutCls}>{ligne.statut}</span>
                     {ligne.jaugePct === null ? (
                       <span className="jw muted">

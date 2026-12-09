@@ -4551,3 +4551,25 @@ main.anim-page.bo-host .bo-body > .bo9-grid:last-child {
   flex: 1;
   align-items: stretch;
 }
+
+/* ------------------------------------------------------------
+   G5d (retour Olivier 09/12, spec §6.2) : « clic sur un conteneur
+   = éditer ». La zone note + identité + ligne d'info des cartes
+   simulées de la vue Affaires est un LIEN unique (.sim-edit en
+   display:contents : la grille .sim ne change pas), les boutons
+   d'action restent hors du lien. Pointeur main sur la zone
+   cliquable, nom souligné au survol.
+   ------------------------------------------------------------ */
+main.anim-page .sim .sim-edit {
+  display: contents;
+}
+
+main.anim-page .sim .sim-edit .note,
+main.anim-page .sim .sim-edit .t,
+main.anim-page .sim .sim-edit .s {
+  cursor: pointer;
+}
+
+main.anim-page .sim .sim-edit:hover .sim-name {
+  text-decoration: underline;
+}
