@@ -4509,3 +4509,45 @@ button.sg-pending:disabled {
   pointer-events: auto;
   opacity: 1;
 }
+
+/* ------------------------------------------------------------
+   G5c (retour Olivier, 09/12) : le back-office remplit toute la
+   hauteur de l'écran, plus de « bandeau gris » en bas de page.
+   Diagnostic : le bandeau n'appartient à aucun composant de
+   l'app, c'est le fond de page (body, #eef2f6) qui devient
+   visible quand le contenu ne remplit pas l'écran — d'où son
+   épaisseur variable selon la fenêtre. Remède : le <main> des
+   vues BO occupe toute la hauteur du viewport, le corps devient
+   une feuille blanche bord à bord (style console), et sur la
+   vue Affaires les deux panneaux s'étirent jusqu'en bas. Le fond
+   gris reste côté joueur uniquement.
+   ------------------------------------------------------------ */
+
+main.anim-page.bo-host {
+  min-height: 100vh;
+  min-height: 100dvh; /* repli dynamique : barres d'adresse mobiles */
+  display: flex;
+  flex-direction: column;
+}
+
+main.anim-page.bo-host .bo-frame {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+main.anim-page.bo-host .bo-body {
+  flex: 1;
+  /* Feuille blanche « console » : plus aucun gris résiduel, y
+     compris le padding bas du body. Les cartes gardent leurs
+     bordures var(--sg-border) et restent donc délimitées. */
+  background: #ffffff;
+}
+
+/* Vue Affaires uniquement : la grille stock + simulées est le
+   dernier bloc du body ; étirée, ses deux panneaux descendent
+   jusqu'en bas de l'écran. */
+main.anim-page.bo-host .bo-body > .bo9-grid:last-child {
+  flex: 1;
+  align-items: stretch;
+}
