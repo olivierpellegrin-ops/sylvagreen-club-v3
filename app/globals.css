@@ -3992,7 +3992,7 @@ button.sg-pending:disabled {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 26px 18px;
+  padding: 10px 14px;
   overflow: auto;
 }
 
@@ -4004,7 +4004,8 @@ button.sg-pending:disabled {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  max-height: 92vh;
+  max-height: calc(100vh - 20px);
+  max-height: calc(100dvh - 20px);
 }
 
 /* Entête : même bandeau sombre que le back-office, titre + pastille
