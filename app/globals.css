@@ -3999,7 +3999,7 @@ button.sg-pending:disabled {
 .modal {
   background: #fff;
   border-radius: 14px;
-  width: min(1060px, 96%);
+  width: min(1220px, 96%);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
   overflow: hidden;
   display: flex;
@@ -4572,4 +4572,22 @@ main.anim-page .sim .sim-edit .s {
 
 main.anim-page .sim .sim-edit:hover .sim-name {
   text-decoration: underline;
+}
+
+/* ==================================================================
+   G5e (09/12) — Calibrage : montant + durée + TRI visé sur UNE SEULE
+   ligne (retour Olivier). La pop-up est élargie à 1220px (règle .modal
+   ci-dessus) et les champs .ed-row compactés (base 96px, gap 10px) :
+   la ligne exige ~308px, la colonne Calibrage de la grille 3 colonnes
+   en offre ~352px — plus de repli sur grand écran. Le flex-wrap reste
+   actif : sur fenêtre étroite (< ~1100px) les champs se replient
+   proprement en 2+1, et sous 960px la grille passe en 1 colonne.
+   ================================================================== */
+
+.ed-row {
+  gap: 10px;
+}
+
+.ed-row .field {
+  flex: 1 1 96px;
 }
