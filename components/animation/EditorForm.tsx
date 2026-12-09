@@ -353,6 +353,16 @@ export default function EditorForm({
     };
   }, [schedule, appearAtStep, stepDurationMonths, durationMonths]);
 
+  // G5d (retour Olivier 09/12, spec §6.3.2) : les dérivés du calibrage
+  // portent aussi le loyer mensuel estimé et la VR / sortie — chaque
+  // montant reste sur la même ligne que son libellé (règle G3.4 :
+  // pas de description, le pourcentage reste à côté du montant).
+  const loyerMensuelCents =
+    schedule.find((entry) => entry.phase === "LOYER")?.amountCents ?? null;
+  const vrSortieCents = schedule
+    .filter((entry) => entry.phase === "VR" || entry.phase === "SORTIE")
+    .reduce((sum, entry) => sum + entry.amountCents, 0);
+
   // Pistes du mini-Gantt, calculées depuis l'échéancier standard.
   const pistes = useMemo<Piste[]>(() => {
     if (schedule.length === 0) return [];
@@ -685,6 +695,30 @@ export default function EditorForm({
                     ({type === "CREDIT_BAIL" ? "20" : "10"} %)
                   </td>
                 </tr>
+                {loyerMensuelCents !== null ? (
+                  <tr>
+                    <td>
+                      {type === "PRET_PARTICIPATIF"
+                        ? "Échéance mensuelle estimée"
+                        : "Loyer mensuel estimé"}
+                    </td>
+                    <td className="r">
+                      <b>{euros(loyerMensuelCents)}</b> /mois
+                    </td>
+                  </tr>
+                ) : null}
+                {vrSortieCents > 0 ? (
+                  <tr>
+                    <td>
+                      {type === "CREDIT_BAIL"
+                        ? "Option de cession (VR)"
+                        : "Sortie à l'échéance"}
+                    </td>
+                    <td className="r">
+                      <b>{euros(vrSortieCents)}</b>
+                    </td>
+                  </tr>
+                ) : null}
                 <tr>
                   <td>Clôture</td>
                   <td className="r">complétion à 100 %</td>

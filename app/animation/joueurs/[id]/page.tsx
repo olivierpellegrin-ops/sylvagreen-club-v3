@@ -166,7 +166,7 @@ export default async function JoueurPage({
       <BoShell
         subtitle={`Portefeuille joueur — ${membership.session.name}`}
         actions={
-          <Link href="/animation/joueurs" className="bo-btn ghost small">
+          <Link href="/animation/joueurs" className="bo-btn">
             ← Vue Joueurs
           </Link>
         }
