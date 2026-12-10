@@ -465,6 +465,16 @@ enum MembreStatut {
   BLOQUE
 }
 
+// C7 (spec clubs v3.1 §8bis) : statut d'un animateur potentiel du
+// tampon — DISPONIBLE (candidat, anime encore aucun club), EN POSTE
+// (anime au moins un club), ECARTE (retiré de la liste, la fiche
+// reste pour la traçabilité, jamais supprimée).
+enum AnimateurStatut {
+  DISPONIBLE
+  EN_POSTE
+  ECARTE
+}
+
 model Club {
   id           String     @id @default(cuid())
   nom          String // « Club SylvaGreen Corrèze »
@@ -472,6 +482,14 @@ model Club {
   ville        String?
   statut       ClubStatut @default(PROSPECT)
   horizonAnnee Int? // année de création visée (2027 pour un prospect)
+  // C7 (R-CLB-11, D-CLB3) : l'animateur du club, choisi dans le tampon
+  // des animateurs potentiels (§8bis). UN SEUL animateur par club ;
+  // un animateur peut porter plusieurs clubs. Clé simple SANS relation :
+  // le tampon vit sa vie (statut ECARTE) sans jamais réécrire le club,
+  // et le remplacement conserve l'historique des sessions (rien n'est
+  // détruit, la colonne change simplement de valeur). Null = club sans
+  // animateur, en alerte sur l'écran ADM-1 du BO Zoho.
+  animateurId  String?
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
   sessions       ClubSession[]
@@ -491,6 +509,13 @@ model ClubAffaire {
   affaireId  String // ReadyDeal du stock
   portee     Portee   @default(LOCALE)
   mode       JeuMode  @default(SIMULATION)
+  // C7 (R-CLB-9, D-CLB2) : affaire FÉDÉRÉE — une NATIONALE confirmée,
+  // proposée dans plusieurs clubs simultanément (pack pédagogique
+  // commun en simulation, ex. Lesbats ; en actif, affaire trop
+  // épaisse ou trop attirante). Les souscriptions de TOUS les clubs
+  // remontent dans la base unique (model Souscription) ; le taux de
+  // remplissage GLOBAL de l'affaire pilote la clôture.
+  federee    Boolean  @default(false)
   affectePar String // qui a affecté (BO Zoho administrateur)
   affecteAt  DateTime @default(now())
   club       Club      @relation(fields: [clubId], references: [id])
@@ -539,4 +564,56 @@ model ClubMembre {
   joueur      JoueurPotentiel @relation(fields: [joueurId], references: [id])
 
   @@unique([clubId, joueurId])
+}
+
+// =====================================================================
+// C7 — Chantier « Clubs investisseurs » (spec clubs v3.1 §8bis) :
+// préparation du mode actif. Tampon des animateurs potentiels
+// (R-CLB-11) et base de souscriptions UNIQUE des affaires fédérées
+// (R-CLB-9). Ces tables sont pilotées par le BO Zoho (écrans ADM-1/2)
+// et lues par la suite du chantier (ANIM-1, mode actif).
+// =====================================================================
+
+// Tampon des animateurs potentiels (§8bis, R-CLB-11, D-CLB3) : candidats
+// à l'animation d'un club, saisis à la main dans le BO Zoho (écran ADM-1)
+// et demain alimentés par le flux Zoho n°3 (balise « Animateur
+// SylvaGreen », idempotence zohoContactId — posée dès maintenant pour
+// n'avoir qu'une migration). L'email est le login du futur BO animateur
+// (brique C10). JAMAIS supprimé : un animateur qui se retire passe
+// ECARTE, sa fiche et l'historique des clubs animés restent.
+model AnimateurPotentiel {
+  id            String          @id @default(cuid())
+  zohoContactId String?         @unique // idempotence du flux n°3 (à venir)
+  nom           String
+  email         String          @unique
+  codeDept      String? // territoire principal (dept par défaut)
+  disponibilite String? // texte libre : « soirées », « week-end »…
+  statut        AnimateurStatut @default(DISPONIBLE)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+}
+
+// Souscriptions multi-clubs (R-CLB-9, D-CLB2) : une affaire fédérée est
+// proposée dans plusieurs clubs SIMULTANÉMENT ; chaque club y souscrit
+// avec ses propres joueurs, mais TOUTES les souscriptions remontent
+// dans cette base UNIQUE — le club n'est qu'un canal d'entrée, jamais
+// le propriétaire de la souscription. Une ligne par joueur et par
+// affaire (joueurId × affaireId) ; le taux de remplissage GLOBAL de
+// l'affaire (somme de tous les clubs) pilote la clôture.
+// joueurId = JoueurPotentiel, affaireId = ReadyDeal : clés simples SANS
+// clé étrangère — le tampon et le stock vivent leur vie sans jamais
+// réécrire l'historique (même convention que Deal.readyDealId) ;
+// clubId = canal d'entrée, informatif. Écrite par le jeu en mode actif
+// (chaque souscription d'un joueur sur une affaire fédérée), lue par
+// le BO Zoho pour la vue synchronisée de tous les clubs.
+model Souscription {
+  id           String   @id @default(cuid())
+  joueurId     String
+  affaireId    String
+  clubId       String?
+  montantCents Int
+  createdAt    DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([joueurId, affaireId])
 }

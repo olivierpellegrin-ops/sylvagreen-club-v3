@@ -21,6 +21,7 @@ SylvaGreen Capital). Ce dépôt démarre par le mode simulation.
 | S7+ | Portefeuille & gains, guide/documents, back office animateur complet | à venir |
 | C1 | Chantier « Clubs investisseurs » : modèle de données (Club, ClubAffaire, JoueurPotentiel, ClubMembre) + seed démo | en place |
 | C2 | Dataset des 96 départements (contiguïté, régions, tracés SVG) + champs géo du stock ReadyDeal ; la carte CLB-1 vit dans le back-office Zoho (spec clubs v3.1, D-CLB0b) | en place |
+| C7 | Préparation du mode actif (spec clubs v3.1 §8bis) : flag `federee` sur les affectations d'affaires, tampon `AnimateurPotentiel` (R-CLB-11, un seul animateur par club) et base de souscriptions unique `Souscription` (R-CLB-9, affaires fédérées multi-clubs) ; les écrans ADM-1/ADM-2 vivent dans le back-office Zoho | en place |
 
 La spécification détaillée et les maquettes sont conservées hors dépôt.
 
@@ -103,6 +104,11 @@ sur http://localhost:8026.
     500 000,00 € en 10 parts de 50 000,00 €, sortie à 7 ans au TRI 17 % ;
   - **Séchoir DUPUY** (crédit-bail, note 15/20) : programmée à T1
     (calendrier d'apparition).
+- les données « Clubs investisseurs » : quatre clubs, dix joueurs
+  potentiels, trois affaires du stock géolocalisées, et (brique C7)
+  trois animateurs potentiels dont un **en poste** sur le club démo
+  Corrèze — le reste de l'animation se pilote depuis le back-office
+  Zoho (écrans ADM-1/ADM-2).
 
 Les chiffres de ces affaires sont illustratifs, choisis pour être lisibles ;
 le calibrage exact du modèle Lesbats et les tests d'équivalence arrivent
