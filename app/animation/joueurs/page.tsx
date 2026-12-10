@@ -287,18 +287,24 @@ export default async function JoueursPage({
             ? "partie terminée"
             : `étape ${currentStepNumber + 1}/5`
         }`}
-        actions={
-          <form action="/animation/joueurs" method="get" className="bo-search">
-            <input
-              name="q"
-              type="search"
-              placeholder="Rechercher un joueur…"
-              defaultValue={query}
-            />
-          </form>
-        }
       >
         <BoTabs active="joueurs" />
+
+        {/* G5g (10/12) : recherche descendue entre les onglets et le
+            tableau (retour Olivier : mal située en haut à droite dans
+            le bandeau, hors de la section joueurs). */}
+        <form
+          action="/animation/joueurs"
+          method="get"
+          className="bo-search bo-search-row"
+        >
+          <input
+            name="q"
+            type="search"
+            placeholder="Rechercher un joueur…"
+            defaultValue={query}
+          />
+        </form>
 
         <table className="fin-table bo-table">
           <thead>

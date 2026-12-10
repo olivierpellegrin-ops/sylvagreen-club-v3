@@ -4624,3 +4624,32 @@ main.anim-page .sim .sim-edit:hover .sim-name {
   width: 100%;
   min-width: 0;
 }
+
+/* ==================================================================
+   G5g (10/12) — Vue Joueurs : le champ « Rechercher un joueur »
+   déménage du bandeau noir (haut droite, à côté de la pastille
+   version) vers le CORPS de la vue, entre les onglets et le tableau
+   (retour Olivier : il ne l'avait pas vu là-haut, hors de la section
+   joueurs). Réalignement à droite au-dessus du tableau, et variante
+   claire : le style sombre d'origine était taillé pour le bandeau
+   noir, il devient bordure verte / fond blanc dans le corps clair.
+   ================================================================== */
+
+.bo-search-row {
+  display: flex;
+  justify-content: flex-end;
+  margin: -10px 0 12px;
+}
+
+.bo-search-row input {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1.5px solid #d8e5dc;
+  min-width: 260px;
+}
+
+.bo-search-row input:focus {
+  outline: 2px solid var(--sg-green);
+  outline-offset: 1px;
+  border-color: var(--sg-green);
+}
