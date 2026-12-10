@@ -5,12 +5,15 @@ import AutoRefresh from "@/components/animation/AutoRefresh";
 import ResetSentinel from "@/components/player/ResetSentinel";
 
 // Cadre applicatif joueur (maquette FO-1) : bandeau SylvaGreen Club,
-// identite du joueur, navigation a cinq onglets, corps de page.
+// identite du joueur, navigation a six onglets, corps de page.
+// C8 : l'onglet « Vitrine » ouvre la vitrine régionale CLB-V du club
+// auquel le compte est rattaché (spec clubs v3.1 §9).
 // Les comptes animateur/administrateur voient un onglet supplementaire
 // vers le mini-cockpit d'animation (brique S5).
 
 export type PlayerTab =
   | "catalogue"
+  | "vitrine"
   | "portefeuille"
   | "documents"
   | "guide"
@@ -19,6 +22,7 @@ export type PlayerTab =
 
 const TABS: ReadonlyArray<{ key: PlayerTab; label: string; href: string }> = [
   { key: "catalogue", label: "Catalogue", href: "/" },
+  { key: "vitrine", label: "Vitrine", href: "/vitrine" },
   { key: "portefeuille", label: "Mon portefeuille", href: "/portefeuille" },
   { key: "documents", label: "Mes documents", href: "/documents" },
   { key: "guide", label: "Guide du jeu", href: "/guide" },

@@ -22,6 +22,7 @@ SylvaGreen Capital). Ce dépôt démarre par le mode simulation.
 | C1 | Chantier « Clubs investisseurs » : modèle de données (Club, ClubAffaire, JoueurPotentiel, ClubMembre) + seed démo | en place |
 | C2 | Dataset des 96 départements (contiguïté, régions, tracés SVG) + champs géo du stock ReadyDeal ; la carte CLB-1 vit dans le back-office Zoho (spec clubs v3.1, D-CLB0b) | en place |
 | C7 | Préparation du mode actif (spec clubs v3.1 §8bis) : flag `federee` sur les affectations d'affaires, tampon `AnimateurPotentiel` (R-CLB-11, un seul animateur par club) et base de souscriptions unique `Souscription` (R-CLB-9, affaires fédérées multi-clubs) ; les écrans ADM-1/ADM-2 vivent dans le back-office Zoho | en place |
+| C8 | Vitrine régionale du club (CLB-V, page `/vitrine` : carte de la région depuis le dataset des départements, clubs de la région, affaires fédérées en cours de souscription) + parcours KYC du joueur (R-CLB-10 : IBAN de simulation, 6e critère d'apprentissage du mode actif) | en place |
 
 La spécification détaillée et les maquettes sont conservées hors dépôt.
 
