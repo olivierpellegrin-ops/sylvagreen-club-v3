@@ -149,7 +149,7 @@ model ClubSession {
   // badge doré sur les affaires de la même région, filtres région.
   region            String?
   createdAt         DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
+  updatedAt         DateTime      @updatedAt
   // Passe S10p : horodatage du dernier reset de simulation par
   // l'animateur. Les écrans joueurs comparent ce marqueur à leur
   // dernière valeur vue : différent = la partie a été remise à zéro,
@@ -159,8 +159,8 @@ model ClubSession {
   // joueurs en cours de partie.
   // Couche temps réel v2 (étude du 02/12, décision D1) : tampon de
   // révision, incrémenté par toute server action mutatrice du jeu.
-  // Les clients SSE (/api/realtime) comparent cet entier : changé = un
-  // seul router.refresh(). Aucune donnée du jeu ne transite.
+  // Les clients SSE (/api/realtime) comparent cet entier : changé =
+  // un seul router.refresh(). Aucune donnée du jeu ne transite.
   revision        Int           @default(0)
   resetAt           DateTime?
   // C1 (spec clubs v3.1 §5) : club propriétaire de la session. Nullable :
@@ -335,7 +335,7 @@ model SessionStep {
   status      SessionStepStatus @default(OPEN)
   validatedAt DateTime?
   createdAt   DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
+  updatedAt         DateTime         @updatedAt
 
   @@unique([sessionId, step])
 }
@@ -351,7 +351,7 @@ model CashTransaction {
   dealId       String?
   monthIndex   Int
   kind         CashKind
-  amountCents Int
+  amountCents  Int
   label        String?
   createdAt    DateTime   @default(now())
 
@@ -363,8 +363,8 @@ model CashTransaction {
 // ---------------------------------------------------------------------------
 
 // Affaire du stock tampon (spec §3/§7) : poussée par le back-office
-// « Affaires Zoho » (chantier 1) via POST /api/game-push, ou posée par
-// l'outil d'import d'essai (copie des affaires du club courant,
+// « Affaires Zoho » (chantier 1) via POST /api/game-push, ou posée
+// par l'outil d'import d'essai (copie des affaires du club courant,
 // jetable). L'animateur édite obligatoirement l'affaire NOUVELLE
 // (pop-up bloquante, G3) : l'enregistrement la passe READY, seule
 // voie vers la simulation (R2). Une même PRÊTE est simulable dans

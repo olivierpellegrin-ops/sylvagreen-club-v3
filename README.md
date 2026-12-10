@@ -69,7 +69,7 @@ pas jusqu'à 10 ans) est la brique suivante.
 ## Installation locale (PowerShell, une commande par ligne)
 
 ```powershell
-cd $HOME\Documents\projets\
+cd $HOME\Documents\projets
 git clone https://github.com/olivierpellegrin-ops/sylvagreen-club.git
 cd sylvagreen-club
 Copy-Item .env.example .env

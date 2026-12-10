@@ -251,7 +251,7 @@ async function main() {
       activityDescription:
         "Menuiserie en croissance, besoin de séchage maîtrisé pour sécuriser ses approvisionnements.",
       assetDescription:
-        "Séchoirs à bois à haute température, installation et raccordements inclus.",
+        "Séchoir à bois à haute température, installation et raccordements inclus.",
       type: "CREDIT_BAIL",
       isCoupDeCoeur: false,
       credibilityNote: 15,
