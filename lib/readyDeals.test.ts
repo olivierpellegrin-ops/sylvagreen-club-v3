@@ -124,6 +124,43 @@ describe("gamePushSchema (contrat d'entrée, spec §8)", () => {
     });
     expect(parsed.success).toBe(false);
   });
+
+  it("valide la maille départementale C2 : code INSEE à 2 caractères", () => {
+    for (const departement of ["19", "01", "95", "2A", "2B"]) {
+      const parsed = gamePushSchema.safeParse({
+        zohoDealId: "zoho-geo",
+        name: "Affaire géolocalisée",
+        departement,
+        ville: "Tulle",
+        gps: "45.26,1.77",
+      });
+      expect(parsed.success).toBe(true);
+    }
+    for (const departement of ["9", "201", "2C", "XX", ""]) {
+      const parsed = gamePushSchema.safeParse({
+        zohoDealId: "zoho-geo",
+        name: "Affaire géolocalisée",
+        departement,
+      });
+      expect(parsed.success).toBe(false);
+    }
+  });
+
+  it("transport la maille départementale C2 vers le stock", () => {
+    const data = mapGamePushToReadyDeal(
+      gamePushSchema.parse({
+        zohoDealId: "zoho-geo",
+        name: "Scierie Lesbats — ligne écorçage",
+        region: "Nouvelle-Aquitaine",
+        departement: "87",
+        ville: "Limoges",
+        gps: "45.83,1.26",
+      })
+    );
+    expect(data.departement).toBe("87");
+    expect(data.ville).toBe("Limoges");
+    expect(data.gps).toBe("45.83,1.26");
+  });
 });
 
 describe("mapGamePushToReadyDeal (mappage push → stock)", () => {
@@ -134,6 +171,9 @@ describe("mapGamePushToReadyDeal (mappage push → stock)", () => {
       name: "Scierie PELISSON — ligne d'écorçage",
       beneficiary: "Scierie PELISSON, Valence (26)",
       region: "Auvergne-Rhône-Alpes",
+      departement: null,
+      ville: null,
+      gps: null,
       descriptionActivity: "Scierie familiale, 14 salariés, CA 4,1 M€",
       descriptionEquipment: "Écorceur rotatif + convoyeurs, livraison 8 mois",
       productType: "CREDIT_BAIL",
@@ -160,6 +200,9 @@ describe("mapGamePushToReadyDeal (mappage push → stock)", () => {
     );
     expect(data.beneficiary).toBeNull();
     expect(data.region).toBeNull();
+    expect(data.departement).toBeNull();
+    expect(data.ville).toBeNull();
+    expect(data.gps).toBeNull();
     expect(data.productType).toBeNull();
     expect(data.credibilityNote).toBeNull();
     expect(data.riskLevel).toBeNull();

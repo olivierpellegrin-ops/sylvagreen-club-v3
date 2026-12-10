@@ -19,6 +19,8 @@ SylvaGreen Capital). Ce dépôt démarre par le mode simulation.
 | S5 | Moteur de simulation : échéanciers par souscripteur, transformations d'événements, résolution par pas rejouable, barrière animateur, chrono | en place |
 | S6 | Passation d'ordre : fiche affaire (FO-2), écran d'ordre (FO-3), panier de l'étape, bouton unique « Valider / Éditer / Je passe », barrière de confirmations | en place |
 | S7+ | Portefeuille & gains, guide/documents, back office animateur complet | à venir |
+| C1 | Chantier « Clubs investisseurs » : modèle de données (Club, ClubAffaire, JoueurPotentiel, ClubMembre) + seed démo | en place |
+| C2 | Dataset des 96 départements (contiguïté, régions, tracés SVG) + écran CLB-1 « Carte des clubs » (admin, lecture seule) | en place |
 
 La spécification détaillée et les maquettes sont conservées hors dépôt.
 

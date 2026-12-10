@@ -311,6 +311,99 @@ async function main() {
       console.log(`Joueur potentiel créé : ${j.prenom} ${j.nom}`);
     }
   }
+
+  // ===================================================================
+  // C2 — Affaires du stock géolocalisées + compte ADMIN de démo.
+  // Trois affaires ReadyDeal portant la maille départementale (spec
+  // §5) pour alimenter la carte CLB-1, et un compte administrateur
+  // qui voit l'onglet « Clubs » du back-office d'animation.
+  // ===================================================================
+
+  const affairesGeoDemo = [
+    {
+      zohoDealId: "DEMO-RD-001",
+      name: "Scierie Lesbats — ligne écorçage",
+      beneficiary: "Scierie Lesbats, Limoges (87)",
+      region: "Nouvelle-Aquitaine",
+      departement: "87",
+      ville: "Limoges",
+      gps: "45.83,1.26",
+      productType: "CREDIT_BAIL",
+      credibilityNote: 18,
+      riskLevel: "B",
+      favourite: true,
+      targetAmountCents: 6000000,
+      durationMonths: 60,
+      targetIrr: 8.5,
+      status: "READY",
+    },
+    {
+      zohoDealId: "DEMO-RD-002",
+      name: "Granulats BGI - relance",
+      beneficiary: "Granulats BGI, Langon (33)",
+      region: "Nouvelle-Aquitaine",
+      departement: "33",
+      ville: "Langon",
+      gps: "44.55,-0.25",
+      productType: "CAPITAL",
+      credibilityNote: 14,
+      riskLevel: "B",
+      favourite: false,
+      targetAmountCents: 4200000,
+      durationMonths: 84,
+      targetIrr: 9.2,
+      status: "READY",
+    },
+    {
+      zohoDealId: "DEMO-RD-003",
+      name: "Séchoir DUPUY",
+      beneficiary: "Scierie DUPUY, Tulle (19)",
+      region: "Nouvelle-Aquitaine",
+      departement: "19",
+      ville: "Tulle",
+      gps: "45.26,1.77",
+      productType: "PRET_PARTICIPATIF",
+      credibilityNote: 15,
+      riskLevel: "A",
+      favourite: false,
+      targetAmountCents: 1800000,
+      durationMonths: 48,
+      targetIrr: 6.5,
+      status: "NEW",
+    },
+  ];
+  for (const a of affairesGeoDemo) {
+    const existing = await prisma.readyDeal.findUnique({ where: { zohoDealId: a.zohoDealId } });
+    if (!existing) {
+      await prisma.readyDeal.create({ data: a });
+      console.log(`Affaire du stock créée : ${a.name}`);
+    }
+  }
+
+  // Compte ADMIN de démonstration : voit l'onglet « Clubs » du
+  // back-office d'animation (carte CLB-1). Connexion : email + code
+  // de session 123456 (l'auth Credentials exige un code valide).
+  const adminEmail = "admin.demo@sylvagreen.club";
+  let admin = await prisma.user.findUnique({ where: { email: adminEmail } });
+  if (!admin) {
+    admin = await prisma.user.create({
+      data: {
+        email: adminEmail,
+        firstName: "Admin",
+        lastName: "Démo",
+        role: "ADMIN",
+        consentAt: new Date(),
+      },
+    });
+    console.log("Compte admin de démonstration créé : " + adminEmail);
+  }
+  const adminMembership = await prisma.membership.findUnique({
+    where: { userId_sessionId: { userId: admin.id, sessionId: clubSession.id } },
+  });
+  if (!adminMembership) {
+    await prisma.membership.create({ data: { userId: admin.id, sessionId: clubSession.id } });
+    console.log("Admin de démonstration rattaché à la session.");
+  }
 }
 
 main()
