@@ -385,8 +385,14 @@ model ReadyDeal {
   zohoDealId           String?     @unique
   name                 String
   beneficiary          String?
-  // Ciblage géographique des clubs (spec §5) : région administrative.
+  // Ciblage géographique des clubs (spec §5) : région administrative,
+  // puis maille départementale (C2, spec clubs v3.1 §5) : département
+  // INSEE sur 2 caractères ("19"), ville et point GPS "lat,lng" —
+  // transportés par le payload étendu du BO Zoho (brique C0).
   region               String?
+  departement          String?
+  ville                String?
+  gps                  String?
   descriptionActivity  String?
   descriptionEquipment String?
   // Produit financier : mêmes valeurs que DealType (le contrat

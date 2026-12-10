@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { auth } from "@/lib/auth";
+
 // Navigation interne du backoffice animateur : 5 vues depuis la
 // brique G3 (spec §6.1, fusion Affaires + Éditeur) — BO-8 (Session),
 // BO-11 (Joueurs), BO-9 (Affaires, l'édition se fait en pop-up
@@ -9,13 +11,21 @@ import Link from "next/link";
 // Affaires. Les écrans projetables (/animation/projection et
 // /animation/projection/classement) sont hors navigation : pages
 // plein écran.
+//
+// Brique C2 (chantier « Clubs investisseurs », spec v3.1) : l'onglet
+// « Clubs » (CLB-1, /animation/clubs) est réservé aux ADMINISTRATEURS
+// — le pilotage départemental des clubs est une vue de pilotage, pas
+// une vue d'animation. Le composant est devenu ASYNCHRONE (composant
+// serveur, importé uniquement par les pages serveur) pour lire le
+// rôle dans la session.
 
 export type BoTabKey =
   | "session"
   | "joueurs"
   | "affaires"
   | "classement"
-  | "calendrier";
+  | "calendrier"
+  | "clubs";
 
 const BO_TABS: ReadonlyArray<{
   key: BoTabKey;
@@ -27,12 +37,18 @@ const BO_TABS: ReadonlyArray<{
   { key: "affaires", label: "Affaires", href: "/animation/affaires" },
   { key: "classement", label: "Classement", href: "/animation/classement" },
   { key: "calendrier", label: "Calendrier", href: "/animation/calendrier" },
+  { key: "clubs", label: "Clubs", href: "/animation/clubs" },
 ];
 
-export default function BoTabs({ active }: { active: BoTabKey }) {
+export default async function BoTabs({ active }: { active: BoTabKey }) {
+  const session = await auth();
+  const tabs =
+    session?.user?.role === "ADMIN"
+      ? BO_TABS
+      : BO_TABS.filter((tab) => tab.key !== "clubs");
   return (
     <nav className="anim-tabs">
-      {BO_TABS.map((tab) => (
+      {tabs.map((tab) => (
         <Link
           key={tab.key}
           href={tab.href}

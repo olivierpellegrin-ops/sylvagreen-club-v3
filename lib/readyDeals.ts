@@ -45,6 +45,17 @@ export const gamePushSchema = z.object({
   name: z.string().trim().min(3).max(200),
   beneficiary: z.string().trim().max(200).nullable().optional(),
   region: z.string().trim().max(80).nullable().optional(),
+  // C2 (spec clubs v3.1 §5) : maille départementale transportée par le
+  // payload étendu du BO Zoho (brique C0) — département INSEE ("19"),
+  // ville et GPS "lat,lng".
+  departement: z
+    .string()
+    .trim()
+    .regex(/^(0[1-9]|[1-8]\d|9[0-5]|2[AB])$/, "département INSEE")
+    .nullable()
+    .optional(),
+  ville: z.string().trim().max(100).nullable().optional(),
+  gps: z.string().trim().max(60).nullable().optional(),
   credibilityNote: z.coerce
     .number()
     .int()
@@ -86,6 +97,9 @@ export interface ReadyDealCreateData {
   name: string;
   beneficiary: string | null;
   region: string | null;
+  departement: string | null;
+  ville: string | null;
+  gps: string | null;
   descriptionActivity: string | null;
   descriptionEquipment: string | null;
   productType: ProductTypeValue | null;
@@ -110,6 +124,9 @@ export function mapGamePushToReadyDeal(
     name: payload.name,
     beneficiary: payload.beneficiary ?? null,
     region: payload.region ?? null,
+    departement: payload.departement ?? null,
+    ville: payload.ville ?? null,
+    gps: payload.gps ?? null,
     descriptionActivity: payload.descriptionActivity ?? null,
     descriptionEquipment: payload.descriptionEquipment ?? null,
     productType: payload.productType ?? null,
