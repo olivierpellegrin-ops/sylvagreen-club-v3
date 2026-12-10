@@ -251,7 +251,7 @@ async function main() {
       activityDescription:
         "Menuiserie en croissance, besoin de séchage maîtrisé pour sécuriser ses approvisionnements.",
       assetDescription:
-        "Séchoir à bois à haute température, installation et raccordements inclus.",
+        "Séchoirs à bois à haute température, installation et raccordements inclus.",
       type: "CREDIT_BAIL",
       isCoupDeCoeur: false,
       credibilityNote: 15,
@@ -392,6 +392,46 @@ async function main() {
     await prisma.membership.deleteMany({ where: { userId: adminDemo.id } });
     await prisma.user.delete({ where: { id: adminDemo.id } });
     console.log("Compte admin de démonstration retiré (D-CLB0b) : admin.demo@sylvagreen.club");
+  }
+
+  // ===================================================================
+  // C7 — Tampon des animateurs potentiels (spec clubs v3.1 §8bis,
+  // R-CLB-11) + affectation d'un animateur au club démo Corrèze.
+  // Bloc idempotent : relancer le seed ne duplique rien. Les écrans
+  // ADM-1/ADM-2 vivent dans le BO Zoho ; l'animateur EN POSTE sert de
+  // première matière à la liste.
+  // ===================================================================
+
+  const animateursDemo = [
+    { nom: "Chastang", email: "jean.chastang@demo.sylvagreen.club", codeDept: "19", disponibilite: "soirées et week-ends", statut: "EN_POSTE" },
+    { nom: "Reyre", email: "marie.reyre@demo.sylvagreen.club", codeDept: "24", disponibilite: "journée", statut: "DISPONIBLE" },
+    { nom: "Lamothe", email: "paul.lamothe@demo.sylvagreen.club", codeDept: "33", disponibilite: "week-end", statut: "DISPONIBLE" },
+  ];
+  for (const a of animateursDemo) {
+    const existing = await prisma.animateurPotentiel.findUnique({
+      where: { email: a.email },
+    });
+    if (!existing) {
+      await prisma.animateurPotentiel.create({ data: a });
+      console.log(`Animateur potentiel créé : ${a.nom}`);
+    }
+  }
+
+  // R-CLB-11 : un seul animateur par club — le club démo Corrèze (ANIME)
+  // porte le premier, les trois autres clubs restent sans animateur
+  // (alerte « clubs sans animateur » de l'écran ADM-1 du BO Zoho).
+  const clubCorreze = await prisma.club.findFirst({
+    where: { nom: "Club SylvaGreen Corrèze" },
+  });
+  const animateurCorreze = await prisma.animateurPotentiel.findUnique({
+    where: { email: "jean.chastang@demo.sylvagreen.club" },
+  });
+  if (clubCorreze && animateurCorreze && !clubCorreze.animateurId) {
+    await prisma.club.update({
+      where: { id: clubCorreze.id },
+      data: { animateurId: animateurCorreze.id },
+    });
+    console.log("Animateur affecté au club démo Corrèze : " + animateurCorreze.nom);
   }
 }
 
