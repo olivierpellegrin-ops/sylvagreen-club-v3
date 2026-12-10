@@ -266,6 +266,51 @@ async function main() {
     creditBailSchedule(6000000, 90000, 221400, 120000),
     []
   );
+
+  // ===================================================================
+  // C1 — Données de démonstration « Clubs investisseurs » (spec v3.1).
+  // Bloc idempotent : relancer le seed ne duplique rien.
+  // Règle §5 : les sessions de démo RESTENT SANS club (aucun clubId
+  // posé sur la session 123456) — le rapprochement session↔club
+  // arrive avec la brique C4.
+  // ===================================================================
+
+  const clubsDemo = [
+    { nom: "Club SylvaGreen Corrèze", codeDept: "19", ville: "Tulle", statut: "ANIME", horizonAnnee: 2026 },
+    { nom: "Club SylvaGreen Dordogne", codeDept: "24", ville: "Périgueux", statut: "PROSPECT", horizonAnnee: 2027 },
+    { nom: "Club SylvaGreen Gironde", codeDept: "33", ville: "Bordeaux", statut: "PROSPECT", horizonAnnee: 2027 },
+    { nom: "Club SylvaGreen Haute-Vienne", codeDept: "87", ville: "Limoges", statut: "PROSPECT", horizonAnnee: 2027 },
+  ];
+  for (const c of clubsDemo) {
+    const existing = await prisma.club.findFirst({ where: { nom: c.nom } });
+    if (!existing) {
+      await prisma.club.create({ data: { nom: c.nom, codeDept: c.codeDept, ville: c.ville, statut: c.statut, horizonAnnee: c.horizonAnnee } });
+      console.log(`Club créé : ${c.nom}`);
+    }
+  }
+
+  // Tampon de joueurs potentiels (symétrie avec le stock d'affaires) :
+  // contacts issus de la prospection, aucun n'est encore membre d'un
+  // club — le rattachement se fait depuis le back-office (C2/C3).
+  const joueursDemo = [
+    { zohoContactId: "DEMO-JP-001", nom: "Bernard", prenom: "Michel", email: "michel.bernard@demo.sylvagreen.club", codeDept: "19", ville: "Brive-la-Gaillarde", region: "Nouvelle-Aquitaine", source: "salon Bois Énergie" },
+    { zohoContactId: "DEMO-JP-002", nom: "Laval", prenom: "Christine", email: "christine.laval@demo.sylvagreen.club", codeDept: "19", ville: "Tulle", region: "Nouvelle-Aquitaine", source: "recommandation" },
+    { zohoContactId: "DEMO-JP-003", nom: "Moreau", prenom: "Philippe", email: "philippe.moreau@demo.sylvagreen.club", codeDept: "19", ville: "Ussel", region: "Nouvelle-Aquitaine", source: "LinkedIn" },
+    { zohoContactId: "DEMO-JP-004", nom: "Roussel", prenom: "Nadine", email: "nadine.roussel@demo.sylvagreen.club", codeDept: "24", ville: "Périgueux", region: "Nouvelle-Aquitaine", source: "salon Bois Énergie" },
+    { zohoContactId: "DEMO-JP-005", nom: "Faucilgan", prenom: "Marc", email: "marc.faucilgan@demo.sylvagreen.club", codeDept: "24", ville: "Bergerac", region: "Nouvelle-Aquitaine", source: "LinkedIn" },
+    { zohoContactId: "DEMO-JP-006", nom: "Dubois", prenom: "Sylvie", email: "sylvie.dubois@demo.sylvagreen.club", codeDept: "33", ville: "Bordeaux", region: "Nouvelle-Aquitaine", source: "recommandation" },
+    { zohoContactId: "DEMO-JP-007", nom: "Peyramaure", prenom: "Gérard", email: "gerard.peyramaure@demo.sylvagreen.club", codeDept: "33", ville: "Libourne", region: "Nouvelle-Aquitaine", source: "salon Bois Énergie" },
+    { zohoContactId: "DEMO-JP-008", nom: "Thomas", prenom: "Élodie", email: "elodie.thomas@demo.sylvagreen.club", codeDept: "87", ville: "Limoges", region: "Nouvelle-Aquitaine", source: "LinkedIn" },
+    { zohoContactId: "DEMO-JP-009", nom: "Chabrignac", prenom: "Franck", email: "franck.chabrignac@demo.sylvagreen.club", codeDept: "87", ville: "Saint-Léonard-de-Noblat", region: "Nouvelle-Aquitaine", source: "recommandation" },
+    { zohoContactId: "DEMO-JP-010", nom: "Delmas", prenom: "Karine", email: "karine.delmas@demo.sylvagreen.club", codeDept: "16", ville: "Angoulême", region: "Nouvelle-Aquitaine", source: "salon Bois Énergie" },
+  ];
+  for (const j of joueursDemo) {
+    const existing = await prisma.joueurPotentiel.findUnique({ where: { zohoContactId: j.zohoContactId } });
+    if (!existing) {
+      await prisma.joueurPotentiel.create({ data: { ...j, statut: "DISPONIBLE" } });
+      console.log(`Joueur potentiel créé : ${j.prenom} ${j.nom}`);
+    }
+  }
 }
 
 main()
