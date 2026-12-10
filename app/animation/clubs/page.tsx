@@ -79,9 +79,12 @@ export default async function ClubsPage() {
     id: c.id,
     nom: c.nom,
     codeDept: c.codeDept,
-    ville: c.ville,
+    // ville nullable côté Prisma : affichage « — » si absente.
+    ville: c.ville ?? "—",
     statut: c.statut,
-    horizonAnnee: c.horizonAnnee,
+    // horizonAnnee nullable : un club sans année planifiée n'apparaît
+    // qu'à l'horizon « Fin 2027 » (visibleClubs filtre <= 2026).
+    horizonAnnee: c.horizonAnnee ?? 2027,
     sessionCode: sessionParClub.get(c.id) ?? null,
   }));
 

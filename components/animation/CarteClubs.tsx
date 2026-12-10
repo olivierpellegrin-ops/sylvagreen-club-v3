@@ -186,7 +186,7 @@ export default function CarteClubs({
   // ----- Marqueurs SVG (positions de la maquette CLB-1) -----
   const marqueClubs = voirClubs
     ? DEPARTEMENTS.flatMap((d) => {
-        const liste = clubsParDept.get(d.codeDept);
+        const liste = clubsParDept.get(d.code);
         if (!liste) return [];
         return liste.map((club, i) => {
           const cx = d.mx - 7;
