@@ -335,7 +335,7 @@ model SessionStep {
   status      SessionStepStatus @default(OPEN)
   validatedAt DateTime?
   createdAt   DateTime         @default(now())
-  updatedAt         DateTime         @updatedAt
+  updatedAt   DateTime         @updatedAt
 
   @@unique([sessionId, step])
 }
