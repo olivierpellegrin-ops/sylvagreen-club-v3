@@ -163,6 +163,11 @@ model ClubSession {
   // un seul router.refresh(). Aucune donnée du jeu ne transite.
   revision        Int           @default(0)
   resetAt           DateTime?
+  // C1 (spec clubs v3.1 §5) : club propriétaire de la session. Nullable :
+  // les sessions de démonstration actuelles restent sans club ; les
+  // sessions d'un club naissent avec leur clubId (brique C4).
+  clubId            String?
+  club              Club? @relation(fields: [clubId], references: [id])
   memberships       Membership[]
   deals             Deal[]
   sessionSteps      SessionStep[]
@@ -403,4 +408,129 @@ model ReadyDeal {
   eventScript          Json?
   pushedAt             DateTime    @default(now())
   editedAt             DateTime?
+  // C1 (spec clubs v3.1 §5) : affectations aux clubs (ClubAffaire) — le
+  // stock ReadyDeal est la source, chaque session d'un club copie les
+  // affaires affectées dans son catalogue (brique C4).
+  affectations         ClubAffaire[]
+}
+
+// =====================================================================
+// C1 — Chantier « Clubs investisseurs » (spec v3.1 §5) : maille
+// DÉPARTEMENTALE. Un club par département ; affaires du stock affectées
+// aux clubs (N↔N via ClubAffaire) ; tampon de joueurs potentiels alimenté
+// par la prospection (flux Zoho n°2, brique C5) ; membres rattachés avec
+// club principal unique par joueur (R-CLB-6). R-CLB-14 : le statut BLOQUE
+// (blocage par l'animateur) conserve rattachement et historique — seul
+// l'administrateur (BO Zoho) retire ou réactive.
+// =====================================================================
+
+enum ClubStatut {
+  PROSPECT
+  ANIME
+  ARCHIVE
+}
+
+enum Portee {
+  LOCALE
+  VOISINAGE
+  NATIONALE
+}
+
+enum JeuMode {
+  SIMULATION
+  ACTIF
+}
+
+enum JoueurTamponStatut {
+  DISPONIBLE
+  AFFECTE
+  ECARTE
+}
+
+enum MembreRole {
+  ANIMATEUR
+  MEMBRE
+}
+
+enum MembreStatut {
+  INVITE
+  ACTIF
+  SORTI
+  BLOQUE
+}
+
+model Club {
+  id           String     @id @default(cuid())
+  nom          String // « Club SylvaGreen Corrèze »
+  codeDept     String // « 19 » — maille départementale (R-CLB-1)
+  ville        String?
+  statut       ClubStatut @default(PROSPECT)
+  horizonAnnee Int? // année de création visée (2027 pour un prospect)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  sessions       ClubSession[]
+  affectations   ClubAffaire[]
+  membres        ClubMembre[]
+}
+
+// Affectation affaire → club (cardinalité N↔N, spec §6) : une même
+// affaire du stock nourrit plusieurs clubs (copie par club), un club
+// propose plusieurs affaires. Idempotence par unicité (R-CLB-4) :
+// double affectation = sans effet ; retrait réversible tant qu'aucune
+// session n'a consommé l'affaire (jamais destructif). Portée LOCALE /
+// VOISINAGE / NATIONALE (R-CLB-1 à 3), mode SIMULATION par défaut.
+model ClubAffaire {
+  id         String   @id @default(cuid())
+  clubId     String
+  affaireId  String // ReadyDeal du stock
+  portee     Portee   @default(LOCALE)
+  mode       JeuMode  @default(SIMULATION)
+  affectePar String // qui a affecté (BO Zoho administrateur)
+  affecteAt  DateTime @default(now())
+  club       Club      @relation(fields: [clubId], references: [id])
+  affaire    ReadyDeal @relation(fields: [affaireId], references: [id])
+
+  @@unique([clubId, affaireId, mode])
+}
+
+// Tampon de joueurs potentiels (flux Zoho n°2 balise « Club Investisseur »,
+// brique C5 ; symétrie exacte avec le stock d'affaires). Personne n'y est
+// « inscrit au jeu » : réserve de candidats à rattacher aux clubs.
+// Jamais supprimé (R-CLB-7 : traçabilité prospection) ; un contact
+// re-poussé par Zoho met à jour la fiche sans dupliquer (zohoContactId
+// unique) ni casser le rattachement. codeDept bloquant en mode actif
+// (R-CLB-6/7) ; email = clé de rapprochement avec le compte Player (C6).
+model JoueurPotentiel {
+  id            String             @id @default(cuid())
+  zohoContactId String             @unique
+  nom           String
+  prenom        String?
+  email         String             @unique
+  codeDept      String?
+  ville         String?
+  region        String?
+  source        String? // « LinkedIn », « salon Bois Énergie », « recommandation »…
+  statut        JoueurTamponStatut @default(DISPONIBLE)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  membres       ClubMembre[]
+}
+
+// Rattachement joueur ↔ club : club principal unique par joueur
+// (R-CLB-6, principal = true), invitations possibles dans d'autres
+// clubs (statut INVITE, R-CLB-8). BLOQUE (R-CLB-14) : l'animateur
+// bloque sans retirer ; seul l'administrateur retire ou réactive.
+model ClubMembre {
+  id          String       @id @default(cuid())
+  clubId      String
+  joueurId    String
+  role        MembreRole   @default(MEMBRE)
+  principal    Boolean     @default(true)
+  statut      MembreStatut @default(ACTIF)
+  rattachePar String
+  rattacheAt  DateTime     @default(now())
+  club        Club           @relation(fields: [clubId], references: [id])
+  joueur      JoueurPotentiel @relation(fields: [joueurId], references: [id])
+
+  @@unique([clubId, joueurId])
 }
