@@ -110,7 +110,7 @@ export default async function VitrinePage() {
     const precedent = parAffaire.get(a.affaireId);
     parAffaire.set(a.affaireId, {
       nom: a.affaire.name,
-      beneficiaire: a.affaire.beneficiaire ?? "",
+      beneficiaire: a.affaire.beneficiary ?? "",
       federee: (precedent?.federee ?? false) || a.federee,
       cibleCents: a.affaire.targetAmountCents,
     });

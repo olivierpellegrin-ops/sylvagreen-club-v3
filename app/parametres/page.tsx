@@ -112,6 +112,19 @@ export default async function ParametresPage() {
     month: "2-digit",
     year: "numeric",
   });
+
+  // État KYC du compte pour la carte « identification bancaire » :
+  // null-safe, le compte peut ne pas exister en base au premier rendu.
+  const kycStatut = account?.kycStatut ?? "A_COMPLETER";
+  const kycIbanMasque = account?.kycIban
+    ? masqueIban(account.kycIban)
+    : null;
+  const kycSoumisLe = account?.kycSoumisAt
+    ? dayFormatter.format(account.kycSoumisAt)
+    : null;
+  const kycValideLe = account?.kycValideAt
+    ? dayFormatter.format(account.kycValideAt)
+    : null;
   const sessionNames = memberships
     .map((item) => item.session.name)
     .join(", ");
@@ -163,33 +176,25 @@ export default async function ParametresPage() {
             vous invite, puis le KYC devient la dernière marche avant
             le mode actif (R-CLB-10).
           </div>
-        ) : account?.kycStatut === "VALIDE" ? (
+        ) : kycStatut === "VALIDE" ? (
           <dl className="kv">
             <dt>Statut</dt>
             <dd>
               <span className="up">✓</span> validé
-              {account?.kycValideAt
-                ? ` le ${dayFormatter.format(account.kycValideAt)}`
-                : ""}
+              {kycValideLe ? ` le ${kycValideLe}` : ""}
             </dd>
             <dt>IBAN (simulation)</dt>
-            <dd>
-              {account?.kycIban ? masqueIban(account.kycIban) : "—"}
-            </dd>
+            <dd>{kycIbanMasque ?? "—"}</dd>
           </dl>
-        ) : account?.kycStatut === "SOUMIS" ? (
+        ) : kycStatut === "SOUMIS" ? (
           <dl className="kv">
             <dt>Statut</dt>
             <dd>
               soumis, en attente de validation SylvaGreen
-              {account?.kycSoumisAt
-                ? ` (le ${dayFormatter.format(account.kycSoumisAt)})`
-                : ""}
+              {kycSoumisLe ? ` (le ${kycSoumisLe})` : ""}
             </dd>
             <dt>IBAN (simulation)</dt>
-            <dd>
-              {account?.kycIban ? masqueIban(account.kycIban) : "—"}
-            </dd>
+            <dd>{kycIbanMasque ?? "—"}</dd>
           </dl>
         ) : (
           <>
