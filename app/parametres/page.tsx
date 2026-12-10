@@ -1,19 +1,21 @@
 import { prisma } from "@/lib/db";
+import { masqueIban } from "@/lib/kyc";
 import { parsePreferences, PREFERENCE_KEYS } from "@/lib/preferences";
 import { currentStepOf, requirePlayer } from "@/lib/player";
 
 import LogoutButton from "@/components/LogoutButton";
 import PlayerShell from "@/components/player/PlayerShell";
 
-import { togglePreferenceAction } from "./actions";
+import { soumettreKycAction, togglePreferenceAction } from "./actions";
 import PendingButton from "@/components/PendingButton";
 
 // Onglet « Paramètres » (maquette FO-7) : compte de l'investisseur
-// (coordonnées réelles, sessions jouées, consentement), mode de
-// l'application (simulation ; mode actif verrouillé derrière les
-// critères d'apprentissage et les habilitations) et paramètres
-// d'utilisation persistés sur le compte (brique S8). Les envois
-// email qui liront ces préférences arrivent avec la brique T1.
+// (coordonnées réelles, sessions jouées, consentement), identification
+// bancaire KYC (brique C8, R-CLB-10), mode de l'application
+// (simulation ; mode actif verrouillé derrière les critères
+// d'apprentissage et les habilitations) et paramètres d'utilisation
+// persistés sur le compte (brique S8). Les envois email qui liront
+// ces préférences arrivent avec la brique T1.
 
 const PREFERENCE_ROWS: ReadonlyArray<{
   key: (typeof PREFERENCE_KEYS)[number];
@@ -52,6 +54,22 @@ export default async function ParametresPage() {
     include: { deal: true },
   });
 
+  // C8 (R-CLB-10) : rapprochement club du compte — email → joueur
+  // potentiel → membre actif. Le parcours KYC ne s'ouvre qu'une fois
+  // le compte rattaché à un club ; la vitrine régionale (/vitrine)
+  // suit la même chaîne.
+  const potentiel = user.email
+    ? await prisma.joueurPotentiel.findUnique({
+        where: { email: user.email },
+      })
+    : null;
+  const membreClub = potentiel
+    ? await prisma.clubMembre.findFirst({
+        where: { joueurId: potentiel.id, statut: "ACTIF" },
+        include: { club: true },
+      })
+    : null;
+
   // Critères d'apprentissage du mode actif (maquette FO-7), calculés
   // depuis l'état réel du compte. « Prendre en main le catalogue »
   // n'est pas traçable clic à clic : il est validé dès qu'une étape
@@ -80,6 +98,10 @@ export default async function ParametresPage() {
     {
       label: "Mener une simulation complète (T0 → fin de partie)",
       done: partieTerminee,
+    },
+    {
+      label: "Compléter mon identification bancaire (KYC)",
+      done: account?.kycStatut === "VALIDE",
     },
   ];
   const doneCount = criteres.filter((critere) => critere.done).length;
@@ -133,11 +155,77 @@ export default async function ParametresPage() {
       </div>
 
       <div className="card">
+        <h2 className="card-t">Identification bancaire (KYC)</h2>
+        {!membreClub ? (
+          <div className="encadre" style={{ margin: "0 0 10px" }}>
+            Le parcours d&apos;identification bancaire s&apos;ouvre dès
+            votre rattachement à un club SylvaGreen — votre animateur
+            vous invite, puis le KYC devient la dernière marche avant
+            le mode actif (R-CLB-10).
+          </div>
+        ) : account?.kycStatut === "VALIDE" ? (
+          <dl className="kv">
+            <dt>Statut</dt>
+            <dd>
+              <span className="up">✓</span> validé
+              {account?.kycValideAt
+                ? ` le ${dayFormatter.format(account.kycValideAt)}`
+                : ""}
+            </dd>
+            <dt>IBAN (simulation)</dt>
+            <dd>
+              {account?.kycIban ? masqueIban(account.kycIban) : "—"}
+            </dd>
+          </dl>
+        ) : account?.kycStatut === "SOUMIS" ? (
+          <dl className="kv">
+            <dt>Statut</dt>
+            <dd>
+              soumis, en attente de validation SylvaGreen
+              {account?.kycSoumisAt
+                ? ` (le ${dayFormatter.format(account.kycSoumisAt)})`
+                : ""}
+            </dd>
+            <dt>IBAN (simulation)</dt>
+            <dd>
+              {account?.kycIban ? masqueIban(account.kycIban) : "—"}
+            </dd>
+          </dl>
+        ) : (
+          <>
+            <div className="encadre" style={{ margin: "0 0 10px" }}>
+              Dernière marche avant le mode actif : renseignez un IBAN
+              de simulation. Aucun prélèvement n&apos;est possible — le
+              prestataire bancaire réel arrive avec le mode actif.
+            </div>
+            <form action={soumettreKycAction}>
+              <div className="kyc-row">
+                <input
+                  type="text"
+                  name="iban"
+                  placeholder="FR76 3000 4028 3712 0000 1234 567"
+                  autoComplete="off"
+                />
+                <PendingButton type="submit" className="pbtn">
+                  Soumettre
+                </PendingButton>
+              </div>
+            </form>
+          </>
+        )}
+        <p className="muted small" style={{ margin: "10px 0 0" }}>
+          IBAN de simulation : il ne quitte jamais la base du jeu tant
+          que le prestataire externe n&apos;est pas branché ; la
+          validation est posée par l&apos;administrateur SylvaGreen.
+        </p>
+      </div>
+
+      <div className="card">
         <h2 className="card-t">Mode de l&apos;application</h2>
         <div className="mode-row on">● Simulation (mode par défaut)</div>
         <div className="mode-row locked">🔒 Mode actif</div>
         <div className="encadre" style={{ margin: "10px 0 12px" }}>
-          <b>Prêt pour le mode actif : {doneCount}/5 critères</b> — le mode
+          <b>Prêt pour le mode actif : {doneCount}/6 critères</b> — le mode
           réel s&apos;ouvrira quand tous les critères d&apos;apprentissage
           seront validés <b>et</b> les habilitations obtenues (invitation
           SylvaGreen).

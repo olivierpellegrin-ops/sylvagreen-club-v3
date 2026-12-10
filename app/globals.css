@@ -4653,3 +4653,53 @@ main.anim-page .sim .sim-edit:hover .sim-name {
   outline-offset: 1px;
   border-color: var(--sg-green);
 }
+
+/* ==================================================================
+   C8 (10/12) — Vitrine régionale CLB-V (spec clubs v3.1 §9) : la
+   carte du club du joueur rend le MÊME dataset que la carte CLB-1
+   du BO Zoho (lib/departements, viewBox CARTE_VIEWBOX) — seuls les
+   départements de la région sont dessinés, celui du club en
+   surbrillance. Badges « fédérée » (R-CLB-9) et « le mien » du
+   catalogue régional, et rangée de saisie IBAN du parcours KYC de
+   la carte « identification bancaire » des paramètres FO-7.
+   ================================================================== */
+
+.vit-map {
+  display: block;
+  width: 100%;
+  max-width: 430px;
+  margin: 4px auto 0;
+}
+
+.vit-dept {
+  fill: #dcebe2;
+  stroke: #ffffff;
+  stroke-width: 1.3;
+}
+
+.vit-dept.mine {
+  fill: var(--sg-green);
+}
+
+.b-fed {
+  background: #e0e7ff;
+  color: #3730a3;
+  margin-left: 6px;
+}
+
+.b-mine {
+  background: var(--sg-green-light);
+  color: var(--sg-green-dark);
+  margin-left: 6px;
+}
+
+.kyc-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.kyc-row input {
+  flex: 1;
+  min-width: 0;
+}

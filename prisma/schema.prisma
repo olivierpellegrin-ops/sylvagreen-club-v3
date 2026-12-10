@@ -173,6 +173,17 @@ model ClubSession {
   sessionSteps      SessionStep[]
 }
 
+// C8 (R-CLB-10, D-CLB7) : parcours KYC du joueur — avec le
+// rattachement à un club, la condition d'entrée du mode actif.
+// L'IBAN saisi reste un IBAN de simulation tant que le prestataire
+// externe n'est pas branché ; la transition SOUMIS → VALIDE est
+// posée par l'administrateur du back-office Zoho (fiche joueur).
+enum KycStatut {
+  A_COMPLETER
+  SOUMIS
+  VALIDE
+}
+
 model User {
   id           String      @id @default(cuid())
   email        String      @unique
@@ -189,6 +200,15 @@ model User {
   // l'écran à l'ouverture d'une pause. Les envois email arrivent
   // avec la brique T1 ; null = préférences par défaut (tout activé).
   preferences Json?
+  // C8 (R-CLB-10, D-CLB7) : parcours KYC du joueur — condition
+  // d'entrée du mode actif avec le rattachement à un club. L'IBAN
+  // saisi est un IBAN de simulation tant que le prestataire externe
+  // n'est pas branché ; la validation SOUMIS → VALIDE est posée par
+  // l'administrateur du back-office Zoho (écran CLB-5).
+  kycStatut    KycStatut   @default(A_COMPLETER)
+  kycIban      String?
+  kycSoumisAt  DateTime?
+  kycValideAt  DateTime?
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
   memberships  Membership[]
