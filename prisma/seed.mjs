@@ -313,10 +313,10 @@ async function main() {
   }
 
   // ===================================================================
-  // C2 — Affaires du stock géolocalisées + compte ADMIN de démo.
-  // Trois affaires ReadyDeal portant la maille départementale (spec
-  // §5) pour alimenter la carte CLB-1, et un compte administrateur
-  // qui voit l'onglet « Clubs » du back-office d'animation.
+  // C2 — Affaires du stock géolocalisées. Trois affaires ReadyDeal
+  // portant la maille départementale (spec clubs v3.1 §5) : le
+  // payload géo du BO Zoho (C0) consommé par la carte CLB-1, qui vit
+  // dans le back-office Zoho (D-CLB0b).
   // ===================================================================
 
   const affairesGeoDemo = [
@@ -380,29 +380,18 @@ async function main() {
     }
   }
 
-  // Compte ADMIN de démonstration : voit l'onglet « Clubs » du
-  // back-office d'animation (carte CLB-1). Connexion : email + code
-  // de session 123456 (l'auth Credentials exige un code valide).
-  const adminEmail = "admin.demo@sylvagreen.club";
-  let admin = await prisma.user.findUnique({ where: { email: adminEmail } });
-  if (!admin) {
-    admin = await prisma.user.create({
-      data: {
-        email: adminEmail,
-        firstName: "Admin",
-        lastName: "Démo",
-        role: "ADMIN",
-        consentAt: new Date(),
-      },
-    });
-    console.log("Compte admin de démonstration créé : " + adminEmail);
-  }
-  const adminMembership = await prisma.membership.findUnique({
-    where: { userId_sessionId: { userId: admin.id, sessionId: clubSession.id } },
+  // C2b (D-CLB0b, spec clubs v3.1) : le compte ADMIN de démonstration
+  // créé par la brique C2 n'a plus lieu d'être dans le jeu — l'onglet
+  // « Clubs » vit dans le back-office Zoho, le back-office du jeu est
+  // strictement animateur. Nettoyage idempotent des installations
+  // existantes.
+  const adminDemo = await prisma.user.findUnique({
+    where: { email: "admin.demo@sylvagreen.club" },
   });
-  if (!adminMembership) {
-    await prisma.membership.create({ data: { userId: admin.id, sessionId: clubSession.id } });
-    console.log("Admin de démonstration rattaché à la session.");
+  if (adminDemo) {
+    await prisma.membership.deleteMany({ where: { userId: adminDemo.id } });
+    await prisma.user.delete({ where: { id: adminDemo.id } });
+    console.log("Compte admin de démonstration retiré (D-CLB0b) : admin.demo@sylvagreen.club");
   }
 }
 

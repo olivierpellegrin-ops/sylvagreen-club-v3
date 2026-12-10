@@ -20,7 +20,7 @@ SylvaGreen Capital). Ce dépôt démarre par le mode simulation.
 | S6 | Passation d'ordre : fiche affaire (FO-2), écran d'ordre (FO-3), panier de l'étape, bouton unique « Valider / Éditer / Je passe », barrière de confirmations | en place |
 | S7+ | Portefeuille & gains, guide/documents, back office animateur complet | à venir |
 | C1 | Chantier « Clubs investisseurs » : modèle de données (Club, ClubAffaire, JoueurPotentiel, ClubMembre) + seed démo | en place |
-| C2 | Dataset des 96 départements (contiguïté, régions, tracés SVG) + écran CLB-1 « Carte des clubs » (admin, lecture seule) | en place |
+| C2 | Dataset des 96 départements (contiguïté, régions, tracés SVG) + champs géo du stock ReadyDeal ; la carte CLB-1 vit dans le back-office Zoho (spec clubs v3.1, D-CLB0b) | en place |
 
 La spécification détaillée et les maquettes sont conservées hors dépôt.
 
