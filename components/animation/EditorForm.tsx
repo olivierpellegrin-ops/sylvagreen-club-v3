@@ -613,8 +613,10 @@ export default function EditorForm({
             <h2 className="card-t">Calibrage</h2>
             {/* Retour Olivier 07/12 (G3.4) : libellés courts,
                 montant + durée + TRI collés sur UNE ligne,
-                apparition au catalogue remonte juste dessous. */}
-            <div className="ed-row">
+                apparition au catalogue remonte juste dessous.
+                G5f (10/12) : ed-row-cal = jamais de repli — bornes
+                Olivier : Montant 8 digits, Durée 3, TRI 4. */}
+            <div className="ed-row ed-row-cal">
               <label className="field">
                 Montant (€)
                 <input

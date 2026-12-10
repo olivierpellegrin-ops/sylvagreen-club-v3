@@ -4591,3 +4591,36 @@ main.anim-page .sim .sim-edit:hover .sim-name {
 .ed-row .field {
   flex: 1 1 96px;
 }
+
+/* ==================================================================
+   G5f (10/12) — Calibrage : Montant + Durée + TRI sur UNE ligne
+   GARANTIE, quel que soit l'écran (retour Olivier sur le repli
+   résiduel de G5e). Cause racine : dans la pop-up (hors .ed-form),
+   les inputs gardent leur largeur intrinsèque (~190px) car aucune
+   règle ne met width:100% — les 3 champs exigeaient ~550px pour
+   ~300px de carte. Bornes Olivier : Montant 8 digits, Durée 3
+   digits, TRI 4 digits. Correctif : classe dédiée ed-row-cal
+   (nowrap par construction), Montant dominant (flex 2), Durée et
+   TRI compacts (flex 1), inputs width:100% + min-width:0 pour
+   qu'ils suivent la colonne, libellés légèrement réduits.
+   ================================================================== */
+
+.ed-row-cal {
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+.ed-row-cal .field {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 0.78rem;
+}
+
+.ed-row-cal .field:first-child {
+  flex: 2 1 0;
+}
+
+.ed-row-cal .field input {
+  width: 100%;
+  min-width: 0;
+}
