@@ -10,6 +10,7 @@ import {
 } from "@/lib/departements";
 import { euros } from "@/lib/format";
 import PlayerShell from "@/components/player/PlayerShell";
+import ActiverClubForm from "@/components/player/ActiverClubForm";
 
 // Vitrine régionale du club (C8, spec clubs v3.1 §9, écran CLB-V) :
 // l'écran public du club auquel le compte est rattaché — carte de la
@@ -67,6 +68,8 @@ export default async function VitrinePage() {
             club, affaires en cours de souscription et prochaine
             session.
           </div>
+          {/* C10 : activation directe par code (R-CLB-12/13). */}
+          <ActiverClubForm />
         </div>
       </PlayerShell>
     );
@@ -249,6 +252,15 @@ export default async function VitrinePage() {
           suivront la bascule actif (R-CLB-9).
         </p>
       </div>
+
+      {membre.statut === "INVITE" ? (
+        <div className="card">
+          <h2 className="card-t">Confirmer mon invitation</h2>
+          {/* C10 : l'invitation se confirme en activant le code du
+              club (R-CLB-8/13) — la place devient alors définitive. */}
+          <ActiverClubForm />
+        </div>
+      ) : null}
     </PlayerShell>
   );
 }

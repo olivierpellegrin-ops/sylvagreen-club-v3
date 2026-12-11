@@ -10,9 +10,16 @@ type FlowResponse = {
   message?: string;
 };
 
+// Brique C10 (spec clubs v3.1 §8-ter) : deux portes d'entrée sur le
+// même écran — le JOUEUR (code d'invitation de session à 6 chiffres,
+// flux historique inchangé) et l'ANIMATEUR (email + code animateur
+// personnel, ouvre l'écran « Mon club », ANIM-1). Le code animateur
+// est fourni par SylvaGreen avec la fiche du club.
+
 export default function LoginPage() {
   const router = useRouter();
 
+  const [profil, setProfil] = useState<"joueur" | "animateur">("joueur");
   const [code, setCode] = useState("");
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
@@ -66,6 +73,34 @@ export default function LoginPage() {
     }
   }
 
+  async function handleAnimateur(event: React.FormEvent) {
+    event.preventDefault();
+    setMessage("");
+    if (code.trim().length !== 6 || !email.trim()) {
+      setMessage("Saisissez votre email et le code animateur à 6 caractères.");
+      return;
+    }
+    setPending(true);
+    try {
+      const result = await signIn("credentials", {
+        mode: "animator",
+        code,
+        email,
+        redirect: false,
+      });
+      if (result?.error) {
+        setMessage("Connexion impossible. Vérifiez le code animateur et l'email.");
+        return;
+      }
+      router.replace("/mon-club");
+      router.refresh();
+    } catch {
+      setMessage("Erreur réseau. Réessayez.");
+    } finally {
+      setPending(false);
+    }
+  }
+
   async function handleRegister(event: React.FormEvent) {
     event.preventDefault();
     setMessage("");
@@ -102,13 +137,84 @@ export default function LoginPage() {
     }
   }
 
+  function basculerProfil(cible: "joueur" | "animateur") {
+    setProfil(cible);
+    setCode("");
+    setMessage("");
+    setPending(false);
+  }
+
   return (
     <main className="auth-layout">
       <div className="auth-card">
         <p className="hero-kicker">SylvaGreen Club</p>
         <h1>Entrée dans la session</h1>
 
-        {!needsRegistration ? (
+        <div className="login-profils" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={profil === "joueur"}
+            className={"btn" + (profil === "joueur" ? " btn-primary" : "")}
+            onClick={() => basculerProfil("joueur")}
+          >
+            Joueur
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={profil === "animateur"}
+            className={"btn" + (profil === "animateur" ? " btn-primary" : "")}
+            onClick={() => basculerProfil("animateur")}
+          >
+            Animateur
+          </button>
+        </div>
+
+        {profil === "animateur" ? (
+          <form onSubmit={handleAnimateur} noValidate suppressHydrationWarning>
+            <p className="hero-sub">
+              Espace animateur : votre email et le code animateur personnel
+              fourni par SylvaGreen (6 caractères). Il ouvre l&apos;écran
+              «&nbsp;Mon club&nbsp;» — les affaires, les membres et les
+              sessions de votre club.
+            </p>
+            <label className="field" htmlFor="code">
+              Code animateur
+              <input
+                id="code"
+                name="code"
+                type="text"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                placeholder="AB12CD"
+                required
+              />
+            </label>
+            <label className="field" htmlFor="email">
+              Email
+              <input
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="prenom.nom@email.fr"
+                required
+              />
+            </label>
+            <button
+              className={"btn btn-primary" + (pending ? " sg-pending" : "")}
+              type="submit"
+              disabled={pending}
+            >
+              {pending ? "Connexion..." : "Ouvrir mon club"}
+            </button>
+          </form>
+        ) : !needsRegistration ? (
           <form onSubmit={handleContinue} noValidate suppressHydrationWarning>
             <p className="hero-sub">
               Saisissez le code d&apos;invitation à 6 chiffres fourni par

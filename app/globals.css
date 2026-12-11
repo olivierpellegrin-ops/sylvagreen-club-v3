@@ -4703,3 +4703,83 @@ main.anim-page .sim .sim-edit:hover .sim-name {
   flex: 1;
   min-width: 0;
 }
+
+/* C10 — page de connexion : sélecteur de profil Joueur / Animateur */
+.login-profils {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 18px;
+}
+
+.login-profils .btn {
+  flex: 1;
+}
+
+/* C10 — vitrine : encadré d'activation d'un code de club */
+.activer-club {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--sg-border, #d6d3d1);
+  border-radius: 10px;
+  background: var(--sg-bg-soft, #f7f6f5);
+}
+
+.activer-club .field {
+  margin: 8px 0;
+}
+
+.activer-club .retour {
+  margin: 6px 0 0;
+  font-size: 0.92rem;
+}
+
+.activer-club .retour.ok {
+  color: var(--sg-green-dark, #14532d);
+}
+
+.activer-club .retour.ko {
+  color: #b91c1c;
+}
+
+/* C10 — ANIM-1 « Mon club » : grille de cartes et pastilles de portée */
+.mc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.mc-grid .card {
+  margin: 0;
+}
+
+.mc-onglets {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.mc-ligne {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--sg-border, #e7e5e4);
+}
+
+.mc-ligne:last-child {
+  border-bottom: none;
+}
+
+.mc-ligne form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.mc-ligne input[type="text"] {
+  width: 180px;
+}

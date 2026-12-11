@@ -23,8 +23,15 @@ SylvaGreen Capital). Ce dépôt démarre par le mode simulation.
 | C2 | Dataset des 96 départements (contiguïté, régions, tracés SVG) + champs géo du stock ReadyDeal ; la carte CLB-1 vit dans le back-office Zoho (spec clubs v3.1, D-CLB0b) | en place |
 | C7 | Préparation du mode actif (spec clubs v3.1 §8bis) : flag `federee` sur les affectations d'affaires, tampon `AnimateurPotentiel` (R-CLB-11, un seul animateur par club) et base de souscriptions unique `Souscription` (R-CLB-9, affaires fédérées multi-clubs) ; les écrans ADM-1/ADM-2 vivent dans le back-office Zoho | en place |
 | C8 | Vitrine régionale du club (CLB-V, page `/vitrine` : carte de la région depuis le dataset des départements, clubs de la région, affaires fédérées en cours de souscription) + parcours KYC du joueur (R-CLB-10 : IBAN de simulation, 6e critère d'apprentissage du mode actif) | en place |
+| C10 | BO animateur « Mon club » (ANIM-1, page `/mon-club` : affaires affectées et retrait réversible R-CLB-4, catalogue éligible LOCALE/VOISINAGE R-CLB-15, blocage de membres motivé et tracé R-CLB-14, sessions et code d'activation en lecture, filtrage serveur par club) + codes d'activation de club (R-CLB-12 : `Club.activationCode` unique, traçabilité `ClubActivationUsage` de chaque tentative) + éligibilité d'activation côté joueur (R-CLB-13 : club de son département → membre principal, invitation → confirmation, tout autre code refusé) + entrée BO animateur par email et code animateur personnel (`AnimateurPotentiel.codeAnimateur`) | en place |
 
 La spécification détaillée et les maquettes sont conservées hors dépôt.
+
+> C10 : migration additive — après `git pull`, lancer `npm run db:push`
+> (champs `Club.activationCode`, `AnimateurPotentiel.codeAnimateur`,
+> motifs de blocage sur `ClubMembre`, table `ClubActivationUsage`).
+> Les codes d'activation et les codes animateurs se génèrent depuis
+> l'écran Administrateur du back-office Zoho (brique C10b).
 
 ## Stack
 

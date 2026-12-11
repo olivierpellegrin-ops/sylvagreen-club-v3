@@ -510,6 +510,13 @@ model Club {
   // détruit, la colonne change simplement de valeur). Null = club sans
   // animateur, en alerte sur l'écran ADM-1 du BO Zoho.
   animateurId  String?
+  // C10 (R-CLB-12) : code d'activation du club, 6 caractères
+  // alphanumériques majuscules, UNIQUE par club. Généré et régénéré
+  // par l'administrateur du BO Zoho (écran Administrateur) ; saisi
+  // par un joueur sur son espace vitrine pour rejoindre le club.
+  // Lisible en mode consultation par l'animateur (ANIM-1), JAMAIS
+  // régénéré depuis le jeu. Null = pas encore généré.
+  activationCode String? @unique
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
   sessions       ClubSession[]
@@ -580,6 +587,13 @@ model ClubMembre {
   statut      MembreStatut @default(ACTIF)
   rattachePar String
   rattacheAt  DateTime     @default(now())
+  // C10 (R-CLB-14) : blocage d'un membre par l'animateur — motivé,
+  // daté et signé DANS la ligne (traçabilité), jamais effacé. Le
+  // blocage ne retire PAS le membre (la ligne reste BLOQUE) et seul
+  // l'administrateur du BO Zoho peut réactiver ou retirer.
+  bloqueMotif String?
+  bloqueAt    DateTime?
+  bloquePar   String? // email de l'animateur ayant bloqué
   club        Club           @relation(fields: [clubId], references: [id])
   joueur      JoueurPotentiel @relation(fields: [joueurId], references: [id])
 
@@ -596,19 +610,24 @@ model ClubMembre {
 
 // Tampon des animateurs potentiels (§8bis, R-CLB-11, D-CLB3) : candidats
 // à l'animation d'un club, saisis à la main dans le BO Zoho (écran ADM-1)
-// et demain alimentés par le flux Zoho n°3 (balise « Animateur
-// SylvaGreen », idempotence zohoContactId — posée dès maintenant pour
-// n'avoir qu'une migration). L'email est le login du futur BO animateur
-// (brique C10). JAMAIS supprimé : un animateur qui se retire passe
-// ECARTE, sa fiche et l'historique des clubs animés restent.
+// et alimentés par le flux Zoho n°3 (balise « Animateur Club »,
+// idempotence zohoContactId — livré en C9 côté BO Zoho). L'email est le
+// login du BO animateur (C10 : email + code animateur ci-dessous).
+// JAMAIS supprimé : un animateur qui se retire passe ECARTE, sa fiche
+// et l'historique des clubs animés restent.
 model AnimateurPotentiel {
   id            String          @id @default(cuid())
-  zohoContactId String?         @unique // idempotence du flux n°3 (à venir)
+  zohoContactId String?         @unique // idempotence du flux n°3 (C9)
   nom           String
   email         String          @unique
   codeDept      String? // territoire principal (dept par défaut)
   disponibilite String? // texte libre : « soirées », « week-end »…
   statut        AnimateurStatut @default(DISPONIBLE)
+  // C10 : code animateur personnel (6 caractères alphanumériques
+  // majuscules), login du BO animateur « Mon club » avec l'email.
+  // Généré et régénéré par l'administrateur du BO Zoho ; null =
+  // l'animateur ne peut pas encore se connecter au jeu.
+  codeAnimateur String?         @unique
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
 }
@@ -636,4 +655,31 @@ model Souscription {
   updatedAt   DateTime @updatedAt
 
   @@unique([joueurId, affaireId])
+}
+
+// =====================================================================
+// C10 — Codes d'activation des clubs et entrée BO animateur (spec
+// clubs v3.1 §8-ter, §12). Gestion purement additive : nullable ou
+// tables nouvelles, aucune donnée existante n'est réécrite.
+// =====================================================================
+
+// R-CLB-12 : traçabilité de chaque utilisation d'un code d'activation,
+// réussie OU refusée — qui (email du compte connecté), quand, depuis
+// quel espace (club visé), avec quel résultat. Le joueurId n'est posé
+// que si le compte correspond à un joueur du tampon de prospection.
+enum ActivationResult {
+  MEMBRE
+  INVITE
+  REFUSE
+}
+
+model ClubActivationUsage {
+  id        String           @id @default(cuid())
+  clubId    String? // null = code inconnu
+  code      String
+  email     String
+  joueurId  String?
+  resultat  ActivationResult
+  motif     String?
+  createdAt DateTime         @default(now())
 }

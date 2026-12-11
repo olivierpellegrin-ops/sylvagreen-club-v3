@@ -4,7 +4,7 @@
 // et dans les paramètres FO-7. Tenir synchron avec la version de
 // package.json (bumpés ensemble à chaque release).
 
-export const APP_VERSION = "3.9.0";
+export const APP_VERSION = "3.10.0";
 
 // Édition du programme : v1 « club local » (laptop serveur + Wi-Fi,
 // repo sylvagreen-club), v2 « simulation en ligne » (Vercel + Neon,
