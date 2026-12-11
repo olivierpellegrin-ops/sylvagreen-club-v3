@@ -18,7 +18,8 @@ export type PlayerTab =
   | "documents"
   | "guide"
   | "parametres"
-  | "animation";
+  | "animation"
+  | "mon-club";
 
 const TABS: ReadonlyArray<{ key: PlayerTab; label: string; href: string }> = [
   { key: "catalogue", label: "Catalogue", href: "/" },
@@ -30,6 +31,10 @@ const TABS: ReadonlyArray<{ key: PlayerTab; label: string; href: string }> = [
 ];
 
 const ANIMATION_TAB = { key: "animation" as PlayerTab, label: "Animation", href: "/animation" };
+
+// C10 (ANIM-1) : onglet « Mon club », le back-office de l'animateur
+// de club — affaires affectées, catalogue éligible, membres, sessions.
+const MON_CLUB_TAB = { key: "mon-club" as PlayerTab, label: "Mon club", href: "/mon-club" };
 
 export default function PlayerShell({
   active,
@@ -44,7 +49,9 @@ export default function PlayerShell({
   canAnimate?: boolean;
   children: ReactNode;
 }) {
-  const tabs = canAnimate ? [...TABS, ANIMATION_TAB] : TABS;
+  const tabs = canAnimate
+    ? [...TABS, ANIMATION_TAB, MON_CLUB_TAB]
+    : TABS;
 
   return (
     <div className="app-frame">
