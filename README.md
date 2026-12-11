@@ -47,6 +47,13 @@ La spécification détaillée et les maquettes sont conservées hors dépôt.
 > bandeau joueur (PlayerShell) et animateur (BoShell). Aucune
 > migration ; après `git pull` : se reconnecter (le cookie change de
 > nom).
+>
+> C10.3 (recette 12/12) : la vitrine CLB-V passe en deux colonnes —
+> « Mon club » au tiers de la page, la carte sur les deux tiers à
+> droite, toute la hauteur (460 px). La carte ne dessine plus la
+> région entière mais le département du club + ses limitrophes
+> (`voisinsDe`, zone « voisinage » R-CLB-1), zoomés par un viewBox
+> calé sur eux, noms des départements posés dessus. Aucune migration.
 
 ## Stack
 
