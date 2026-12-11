@@ -32,6 +32,13 @@ La spécification détaillée et les maquettes sont conservées hors dépôt.
 > motifs de blocage sur `ClubMembre`, table `ClubActivationUsage`).
 > Les codes d'activation et les codes animateurs se génèrent depuis
 > l'écran Administrateur du back-office Zoho (brique C10b).
+>
+> C10.1 (retour Olivier 12/12) : `AnimateurPotentiel.prenom` (nullable)
+> — même discipline que les joueurs, deux animateurs peuvent porter le
+> même nom de famille ; le tri est nom puis prénom, l'affichage
+> « NOM Prénom ». Après `git pull` : `npm run db:push` (additif, sans
+> perte), le flux n°3 du BO Zoho (v0.14.0) alimente le prénom au
+> prochain envoi.
 
 ## Stack
 
