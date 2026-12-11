@@ -21,6 +21,23 @@ import { CODE_6_RE } from "@/lib/activation";
 export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true,
   session: { strategy: "jwt" },
+  // Recette 12/12 : le jeu et le BO Zoho tournent ENSEMBLE sur
+  // localhost en dev (ports différents, mais les cookies ignorent
+  // les ports) — les deux Auth.js partageaient le nom par défaut
+  // « authjs.session-token » : se connecter au jeu écrasait la
+  // session du BO (et inversement, « Session expirée » au premier
+  // clic dans l'écran Administrateur). Nom dédié au jeu.
+  cookies: {
+    sessionToken: {
+      name: "sgclub.session-token",
+      options: {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        secure: process.env.NODE_ENV === "production",
+      },
+    },
+  },
   pages: { signIn: "/login" },
   providers: [
     Credentials({

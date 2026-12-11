@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { appVersionLabel } from "@/lib/version";
+import { deconnexion } from "@/components/session/deconnexion";
 
 // Cadre commun des écrans du backoffice animateur (maquettes BO-8 à
 // BO-13) : bandeau noir « SYLVAGREEN CLUB » avec sous-titre mint et
@@ -28,6 +29,11 @@ export default function BoShell({
           <span className="bo-version" title="Version du simulateur">
             {appVersionLabel()}
           </span>
+          <form action={deconnexion}>
+            <button type="submit" className="session-logout">
+              Déconnexion
+            </button>
+          </form>
           {actions ? <div className="bo-head-actions">{actions}</div> : null}
         </div>
       </header>

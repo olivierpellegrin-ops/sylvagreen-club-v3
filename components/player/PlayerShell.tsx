@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import AutoRefresh from "@/components/animation/AutoRefresh";
 import ResetSentinel from "@/components/player/ResetSentinel";
+import { deconnexion } from "@/components/session/deconnexion";
 
 // Cadre applicatif joueur (maquette FO-1) : bandeau SylvaGreen Club,
 // identite du joueur, navigation a six onglets, corps de page.
@@ -70,7 +71,14 @@ export default function PlayerShell({
           SylvaGreen <span>Club</span>
         </div>
         <div className="head-center">{subtitle}</div>
-        <div className="who">{userName}</div>
+        <div className="app-head-right">
+          <div className="who">{userName}</div>
+          <form action={deconnexion}>
+            <button type="submit" className="session-logout">
+              Déconnexion
+            </button>
+          </form>
+        </div>
       </header>
       <nav className="app-nav">
         {tabs.map((tab) => (
