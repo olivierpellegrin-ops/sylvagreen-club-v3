@@ -39,6 +39,14 @@ La spécification détaillée et les maquettes sont conservées hors dépôt.
 > « NOM Prénom ». Après `git pull` : `npm run db:push` (additif, sans
 > perte), le flux n°3 du BO Zoho (v0.14.0) alimente le prénom au
 > prochain envoi.
+>
+> C10.2 (recette 12/12) : nom de cookie de session dédié
+> « sgclub.session-token » — jeu et BO Zoho sur localhost partageaient
+> le nom par défaut d'Auth.js (les cookies ignorent les ports), se
+> connecter au jeu déconnectait le BO. Bouton « Déconnexion » dans le
+> bandeau joueur (PlayerShell) et animateur (BoShell). Aucune
+> migration ; après `git pull` : se reconnecter (le cookie change de
+> nom).
 
 ## Stack
 

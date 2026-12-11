@@ -230,6 +230,33 @@ h1 {
   white-space: nowrap;
 }
 
+/* Recette 12/12 : identité + « Déconnexion » groupées à droite du
+   bandeau (joueur comme animateur) — le bouton manquait, impossible
+   de changer de profil en cours de recette. */
+
+.app-head-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.session-logout {
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffffff;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 999px;
+  padding: 3px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.session-logout:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
 .app-nav {
   display: flex;
   gap: 8px;
