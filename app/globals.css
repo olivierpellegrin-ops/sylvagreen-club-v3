@@ -4684,17 +4684,37 @@ main.anim-page .sim .sim-edit:hover .sim-name {
 /* ==================================================================
    C8 (10/12) — Vitrine régionale CLB-V (spec clubs v3.1 §9) : la
    carte du club du joueur rend le MÊME dataset que la carte CLB-1
-   du BO Zoho (lib/departements, viewBox CARTE_VIEWBOX) — seuls les
-   départements de la région sont dessinés, celui du club en
-   surbrillance. Badges « fédérée » (R-CLB-9) et « le mien » du
-   catalogue régional, et rangée de saisie IBAN du parcours KYC de
-   la carte « identification bancaire » des paramètres FO-7.
+   du BO Zoho (lib/departements). Badges « fédérée » (R-CLB-9) et
+   « le mien » du catalogue régional, et rangée de saisie IBAN du
+   parcours KYC de la carte « identification bancaire » des
+   paramètres FO-7.
+   C10.3 (retour Olivier 12/12) : la vitrine passe en DEUX COLONNES —
+   « Mon club » au TIERS de la page à gauche, la carte sur les DEUX
+   TIERS à droite, TOUTE LA HAUTEUR (plus haute que large). La carte
+   ne dessine plus la région entière (une grande région comme la
+   Nouvelle-Aquitaine rapetissait tout, et les limitrophes restaient
+   invisibles quand le club touche la bordure) : département du club
+   + limitrophes seulement, zoomés par un viewBox dédié, noms des
+   départements posés dessus.
    ================================================================== */
+
+.vit-duo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 14px;
+  align-items: stretch;
+  margin-bottom: 14px;
+}
+
+.vit-duo .card {
+  margin: 0;
+}
 
 .vit-map {
   display: block;
   width: 100%;
-  max-width: 430px;
+  height: 460px;
+  max-width: none;
   margin: 4px auto 0;
 }
 
@@ -4706,6 +4726,30 @@ main.anim-page .sim .sim-edit:hover .sim-name {
 
 .vit-dept.mine {
   fill: var(--sg-green);
+}
+
+.vit-dept-nom {
+  font-size: 8px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  fill: #4f6b5b;
+  pointer-events: none;
+}
+
+.vit-dept-nom.sur-mine {
+  font-weight: 700;
+  fill: #ffffff;
+}
+
+@media (max-width: 960px) {
+  .vit-duo {
+    grid-template-columns: 1fr;
+  }
+
+  .vit-duo .vit-map {
+    height: 360px;
+  }
 }
 
 .b-fed {
