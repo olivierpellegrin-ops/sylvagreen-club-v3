@@ -403,9 +403,9 @@ async function main() {
   // ===================================================================
 
   const animateursDemo = [
-    { nom: "Chastang", email: "jean.chastang@demo.sylvagreen.club", codeDept: "19", disponibilite: "soirées et week-ends", statut: "EN_POSTE" },
-    { nom: "Reyre", email: "marie.reyre@demo.sylvagreen.club", codeDept: "24", disponibilite: "journée", statut: "DISPONIBLE" },
-    { nom: "Lamothe", email: "paul.lamothe@demo.sylvagreen.club", codeDept: "33", disponibilite: "week-end", statut: "DISPONIBLE" },
+    { nom: "Chastang", prenom: "Jean", email: "jean.chastang@demo.sylvagreen.club", codeDept: "19", disponibilite: "soirées et week-ends", statut: "EN_POSTE" },
+    { nom: "Reyre", prenom: "Marie", email: "marie.reyre@demo.sylvagreen.club", codeDept: "24", disponibilite: "journée", statut: "DISPONIBLE" },
+    { nom: "Lamothe", prenom: "Paul", email: "paul.lamothe@demo.sylvagreen.club", codeDept: "33", disponibilite: "week-end", statut: "DISPONIBLE" },
   ];
   for (const a of animateursDemo) {
     const existing = await prisma.animateurPotentiel.findUnique({

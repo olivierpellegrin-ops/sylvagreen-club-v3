@@ -619,6 +619,10 @@ model AnimateurPotentiel {
   id            String          @id @default(cuid())
   zohoContactId String?         @unique // idempotence du flux n°3 (C9)
   nom           String
+  // C10 (retour Olivier 12/12) : prénom séparé comme pour les joueurs
+  // — deux animateurs peuvent porter le même nom de famille, le tri
+  // (nom puis prénom) et l'affichage « NOM Prénom » lèvent l'ambiguïté.
+  prenom        String?
   email         String          @unique
   codeDept      String? // territoire principal (dept par défaut)
   disponibilite String? // texte libre : « soirées », « week-end »…
