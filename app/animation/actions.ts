@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 
 import { cookies } from "next/headers";
 
@@ -31,7 +32,7 @@ async function requireAnimatorSession(): Promise<{ sessionId: string }> {
 export async function choisirSessionAnimationAction(sessionId: string): Promise<void> {
   const email = await animEmailOrNull();
   if (!email) {
-    throw new Error("Action réservée à l'animateur.");
+    redirect("/animation?erreur=animateur");
   }
   const animateur = await prisma.animateurPotentiel.findUnique({
     where: { email },
@@ -52,7 +53,7 @@ export async function choisirSessionAnimationAction(sessionId: string): Promise<
     clubSession !== null &&
     clubs.some((club) => club.id === clubSession.clubId);
   if (!owns) {
-    throw new Error("Session non rattachée à l'un de vos clubs.");
+    redirect("/animation?erreur=session-non-rattachee");
   }
   const store = await cookies();
   store.set(ANIM_SESSION_COOKIE, sessionId, {
@@ -69,14 +70,17 @@ export async function choisirSessionAnimationAction(sessionId: string): Promise<
 export async function ouvrirSessionParCodeAction(formData: FormData): Promise<void> {
   const code = String(formData.get("code") ?? "").trim();
   if (!/^\d{6}$/.test(code)) {
-    throw new Error("Code d'invitation invalide (6 chiffres attendus).");
+    // Code vide, incomplet ou confusion avec le code d'activation du
+    // club (6 lettres) : message lisible sur la page, jamais de
+    // crash serveur.
+    redirect("/animation?erreur=code-invalide");
   }
   const clubSession = await prisma.clubSession.findUnique({
     where: { invitationCode: code },
     select: { id: true, isOpen: true },
   });
   if (!clubSession || !clubSession.isOpen) {
-    throw new Error("Aucune session ouverte pour ce code d'invitation.");
+    redirect("/animation?erreur=session-introuvable");
   }
   const store = await cookies();
   store.set(ANIM_SESSION_COOKIE, clubSession.id, {

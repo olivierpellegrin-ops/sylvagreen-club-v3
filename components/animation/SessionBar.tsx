@@ -44,7 +44,7 @@ export default function SessionBar({
       ) : null}
       <form action={ouvrirSessionParCodeAction} className="session-code-form">
         <label htmlFor="anim-session-code">
-          Autre session par code d&apos;invitation
+          Autre session par code d&apos;invitation (6 chiffres)
           <input
             id="anim-session-code"
             name="code"
