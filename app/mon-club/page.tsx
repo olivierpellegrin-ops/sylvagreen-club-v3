@@ -145,6 +145,7 @@ export default async function MonClubPage({
       ) : null}
 
       <div className="mc-grid">
+        <div className="mc-col">
         <div className="card">
           <h2 className="card-t">Mon club</h2>
           <dl className="kv">
@@ -221,7 +222,9 @@ export default async function MonClubPage({
             </table>
           )}
         </div>
+        </div>
 
+        <div className="mc-col">
         <div className="card">
           <h2 className="card-t">
             Affaires affectées ({affectations.length})
@@ -229,7 +232,7 @@ export default async function MonClubPage({
           {affectations.length === 0 ? (
             <p className="muted" style={{ margin: 0 }}>
               Aucune affaire affectée — intégrez-en depuis le catalogue
-              éligible ci-contre.
+              éligible ci-dessous.
             </p>
           ) : (
             affectations.map((a) => (
@@ -302,8 +305,9 @@ export default async function MonClubPage({
             ))
           )}
         </div>
+        </div>
 
-        <div className="card">
+        <div className="card mc-card-membres">
           <h2 className="card-t">
             Membres du club ({membres.length})
           </h2>
