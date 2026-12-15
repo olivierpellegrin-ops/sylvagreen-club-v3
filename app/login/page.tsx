@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 
+import { connexionAnimateur } from "./actions";
+
 type FlowResponse = {
   status: "login" | "register" | "error";
   sessionName?: string;
@@ -11,7 +13,7 @@ type FlowResponse = {
 };
 
 // Brique C10 (spec clubs v3.1 §8-ter) : deux portes d'entrée sur le
-// même écran — le JOUEUR (code d'invitation de session à 6 chiffres,
+// même écran - le JOUEUR (code d'invitation de session à 6 chiffres,
 // flux historique inchangé) et l'ANIMATEUR (email + code animateur
 // personnel, ouvre l'écran « Mon club », ANIM-1). Le code animateur
 // est fourni par SylvaGreen avec la fiche du club.
@@ -93,37 +95,25 @@ export default function LoginPage() {
     }
     setPending(true);
     try {
-      // Brique C11 : la connexion animateur passe par l'instance
-      // Auth.js DÉDIÉE (/api/auth-anim, cookie sgclub.anim-token) -
-      // le profil joueur connecté sur ce PC n'est PAS touché, les
-      // deux sessions coexistent. Le flux est celui du client
-      // next-auth : jeton CSRF puis POST callback/credentials.
-      const csrfRes = await fetch("/api/auth-anim/csrf");
-      if (!csrfRes.ok) {
-        setMessage("Erreur réseau. Réessayez.");
-        return;
-      }
-      const { csrfToken } = await csrfRes.json();
-      const res = await fetch("/api/auth-anim/callback/credentials", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          csrfToken,
-          mode: "animator",
-          code,
-          email,
-          callbackUrl: "/mon-club",
-          json: "true",
-        }),
-      });
-      if (!res.ok) {
-        setMessage("Connexion impossible. Vérifiez le code animateur et l'email.");
+      // Brique C11 fix (retour du 15/12) : la connexion animateur
+      // passe par l'action serveur connexionAnimateur, qui porte tout
+      // le flux Auth.js de l'instance dédiée /api/auth-anim (cookie
+      // sgclub.anim-token) et renvoie un message EXPLICITE en cas de
+      // refus - le double login joueur + animateur sur le même PC est
+      // préservé. L'ancien flux fetch manuel (CSRF puis POST) échouait
+      // de façon opaque (« Erreur réseau ») sans qu'on puisse
+      // distinguer un mauvais code d'une panne.
+      const resultat = await connexionAnimateur(code.trim(), email.trim());
+      if (!resultat.ok) {
+        setMessage(resultat.message ?? "Connexion impossible. Réessayez.");
         return;
       }
       router.replace("/mon-club");
       router.refresh();
     } catch {
-      setMessage("Erreur réseau. Réessayez.");
+      setMessage(
+        "Le serveur du jeu est injoignable. Vérifiez qu'il est bien lancé (npm run dev) puis réessayez."
+      );
     } finally {
       setPending(false);
     }
@@ -212,7 +202,7 @@ export default function LoginPage() {
             <p className="hero-sub">
               Espace animateur : votre email et le code animateur personnel
               fourni par SylvaGreen (6 caractères). Il ouvre l&apos;écran
-              «&nbsp;Mon club&nbsp;» — les affaires, les membres et les
+              «&nbsp;Mon club&nbsp;» - les affaires, les membres et les
               sessions de votre club.
             </p>
             <label className="field" htmlFor="code">
