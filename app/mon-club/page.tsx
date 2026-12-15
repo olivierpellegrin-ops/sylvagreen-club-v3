@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { requireAnimatorUser } from "@/lib/animSession";
+import { requireAnimatorUser, resolveAnimSessionId } from "@/lib/animSession";
 import { prisma } from "@/lib/db";
 import { departementParCode, porteeEntre } from "@/lib/departements";
 import { euros } from "@/lib/format";
@@ -126,6 +126,19 @@ export default async function MonClubPage({
     take: 10,
   });
 
+  // C12 (Olivier 15/12) : la session EN COURS d'animation figure
+  // toujours en tête de la liste — y compris une session de
+  // démonstration sans club rattaché, ouverte par son code
+  // d'invitation depuis l'écran Animation. « Mes sessions de jeu »
+  // ne doit jamais contredire l'écran d'animation.
+  const sessionIdEnCours = await resolveAnimSessionId(email);
+  if (sessionIdEnCours && !sessions.some((s) => s.id === sessionIdEnCours)) {
+    const enCours = await prisma.clubSession.findUnique({
+      where: { id: sessionIdEnCours },
+    });
+    if (enCours) sessions.unshift(enCours);
+  }
+
   const deptNom = departementParCode(club.codeDept)?.nom ?? club.codeDept;
 
   return (
@@ -215,6 +228,14 @@ export default async function MonClubPage({
                       ) : (
                         <span className="muted small">clos</span>
                       )}
+                      {s.id === sessionIdEnCours ? (
+                        <>
+                          <br />
+                          <span className="muted small">
+                            en cours d&apos;animation
+                          </span>
+                        </>
+                      ) : null}
                     </td>
                   </tr>
                 ))}
