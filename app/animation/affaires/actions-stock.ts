@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 
 import { Prisma } from "@prisma/client";
 
-import { auth } from "@/lib/auth";
+import { requireAnimatorSessionId } from "@/lib/animSession";
 import { prisma, withSessionLock } from "@/lib/db";
 import { bumpRevision } from "@/lib/realtime";
 import {
@@ -35,14 +35,8 @@ import { canSimulateReadyDeal } from "@/lib/dealGuards";
 //     « + Nouvelle affaire » a disparu) : la copie retombe TOUJOURS
 //     dans le stock, en NOUVELLE, éditable dans la même pop-up.
 
-async function requireAnimatorSessionId(): Promise<string> {
-  const session = await auth();
-  const role = session?.user?.role;
-  if (!session?.user?.sessionId || (role !== "ANIMATOR" && role !== "ADMIN")) {
-    throw new Error("Action réservée à l'animateur de la session.");
-  }
-  return session.user.sessionId;
-}
+// Brique C11 : la session à animer vient de l'environnement animateur
+// (lib/animSession), plus du JWT joueur.
 
 export async function importClubDealsToStockAction(): Promise<void> {
   const sessionId = await requireAnimatorSessionId();

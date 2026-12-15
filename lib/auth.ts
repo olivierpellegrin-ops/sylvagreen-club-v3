@@ -5,37 +5,56 @@ import { prisma } from "@/lib/db";
 import { loginSchema, registerSchema } from "@/lib/schemas";
 import { CODE_6_RE } from "@/lib/activation";
 
-// Authentification mode simulation (spec §8.2) : email + code
-// d'invitation à 6 chiffres de la session de club. Première connexion =
-// inscription ; connexions suivantes = reprise de session par email.
-// L'authentification renforcée (mot de passe, 2FA) relève du mode réel,
-// différé : le champ passwordHash est prêt dans le schéma.
+// Brique C11 « séparation des environnements » : le joueur et
+// l'animateur vivent désormais dans DEUX sessions Auth.js distinctes,
+// portées par DEUX cookies différents - on peut donc être connecté
+// joueur ET animateur À LA FOIS sur le même PC (l'animateur qui joue
+// reste un joueur à part entière, cf. recette du 12/12).
 //
-// Brique C10 (spec clubs v3.1 §8-ter) : entrée BO animateur — email +
-// code animateur personnel (AnimateurPotentiel.codeAnimateur, généré
-// par l'administrateur du BO Zoho). La fiche animateur vient du flux
-// n°3 du BO Zoho (balise « Animateur Club ») ; sa première connexion
-// ici crée le compte User rôle ANIMATOR (rapprochement par email) et
-// ouvre l'écran « Mon club » (ANIM-1), sans session de jeu.
+//   - Instance JOUEUR : cookie « sgclub.player-token », routes par
+//     défaut /api/auth/* (login + inscription, code d'invitation de
+//     session à 6 chiffres + email).
+//   - Instance ANIMATEUR : cookie « sgclub.anim-token », routes
+//     dédiées /api/auth-anim/* (email + code animateur personnel
+//     AnimateurPotentiel.codeAnimateur, entrée BO de C10). L'écran
+//     d'accueil de l'animateur est /mon-club, le back-office
+//     d'animation vit sous /animation.
+//
+// Le cookie joueur historique « sgclub.session-token » (C10.2)
+// disparaît : une reconnexion unique est demandée à tout le monde.
+// Les cookies CSRF et callbackUrl sont eux aussi séparés par profil,
+// sinon la connexion à l'un écraserait le jeton de l'autre (leçon
+// C10.2 : les cookies ignorent les ports, seul le NOM les isole).
+//
+// L'authentification renforcée (mot de passe, 2FA) relève du mode
+// actif réel, différé : le champ passwordHash est prêt dans le schéma.
+
+const cookieOptions = {
+  httpOnly: true,
+  sameSite: "lax",
+  path: "/",
+  secure: process.env.NODE_ENV === "production",
+} as const;
+
+// ---------------------------------------------------------------------------
+// Instance JOUEUR (front-office du jeu)
+// ---------------------------------------------------------------------------
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true,
   session: { strategy: "jwt" },
-  // Recette 12/12 : le jeu et le BO Zoho tournent ENSEMBLE sur
-  // localhost en dev (ports différents, mais les cookies ignorent
-  // les ports) — les deux Auth.js partageaient le nom par défaut
-  // « authjs.session-token » : se connecter au jeu écrasait la
-  // session du BO (et inversement, « Session expirée » au premier
-  // clic dans l'écran Administrateur). Nom dédié au jeu.
   cookies: {
     sessionToken: {
-      name: "sgclub.session-token",
-      options: {
-        httpOnly: true,
-        sameSite: "lax",
-        path: "/",
-        secure: process.env.NODE_ENV === "production",
-      },
+      name: "sgclub.player-token",
+      options: cookieOptions,
+    },
+    csrfToken: {
+      name: "sgclub.player.csrf-token",
+      options: cookieOptions,
+    },
+    callbackUrl: {
+      name: "sgclub.player.callback-url",
+      options: cookieOptions,
     },
   },
   pages: { signIn: "/login" },
@@ -51,68 +70,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         consent: {},
       },
       authorize: async (raw) => {
-        const mode =
-          raw?.mode === "register"
-            ? "register"
-            : raw?.mode === "animator"
-              ? "animator"
-              : "login";
-
-        // --- Entrée BO animateur (C10) : email + code animateur ---
-        // Validation maison : le code animateur est alphanumérique à 6
-        // caractères, PAS un code de session à 6 chiffres.
-        if (mode === "animator") {
-          const emailAnim = (raw?.email ?? "").toString().trim().toLowerCase();
-          const codeAnim = (raw?.code ?? "").toString().trim().toUpperCase();
-          if (!emailAnim || !CODE_6_RE.test(codeAnim)) return null;
-
-          const animateur = await prisma.animateurPotentiel.findUnique({
-            where: { email: emailAnim },
-          });
-          // Fiche inconnue, code non généré, code différent ou
-          // animateur écarté : refus identique, sans indice.
-          if (
-            !animateur ||
-            !animateur.codeAnimateur ||
-            animateur.codeAnimateur !== codeAnim ||
-            animateur.statut === "ECARTE"
-          ) {
-            return null;
-          }
-
-          // Compte de connexion : créé au premier login animateur,
-          // rapproché par email (le compte peut déjà exister s'il joue
-          // aussi — son rôle passe alors à ANIMATOR en base).
-          let user = await prisma.user.findUnique({ where: { email: emailAnim } });
-          if (!user) {
-            const morceaux = animateur.nom.split(/\s+/).filter(Boolean);
-            const prenom = morceaux[0] ?? animateur.nom;
-            const reste = morceaux.slice(1).join(" ");
-            user = await prisma.user.create({
-              data: {
-                email: emailAnim,
-                firstName: prenom,
-                lastName: reste === "" ? animateur.nom : reste,
-                role: "ANIMATOR",
-              },
-            });
-          } else if (user.role === "PLAYER") {
-            user = await prisma.user.update({
-              where: { id: user.id },
-              data: { role: "ANIMATOR" },
-            });
-          }
-          return {
-            id: user.id,
-            email: user.email,
-            name: user.firstName + " " + user.lastName,
-            role: "ANIMATOR",
-            // L'entrée BO animateur n'ouvre AUCUNE session de jeu :
-            // sessionId vide, l'écran « Mon club » ne s'en sert pas.
-            sessionId: "",
-            animateurPotentielId: animateur.id,
-          };
-        }
+        const mode = raw?.mode === "register" ? "register" : "login";
 
         const base = loginSchema.safeParse({
           code: raw?.code,
@@ -202,6 +160,128 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         session.user.id = token.sub ?? "";
         // Selon la version d'Auth.js, les champs additionnels du JWT
         // restent typés unknown : cast explicite.
+        session.user.role = token.role as string;
+        session.user.sessionId = token.sessionId as string;
+        session.user.animateurPotentielId =
+          token.animateurPotentielId as string | undefined;
+      }
+      return session;
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Instance ANIMATEUR (back-office « Mon club » + « Animation »)
+// ---------------------------------------------------------------------------
+
+// Entrée BO animateur (C10, spec clubs v3.1 §8-ter) : email + code
+// animateur personnel (généré par l'administrateur du BO Zoho). La
+// fiche animateur vient du flux n°3 du BO Zoho (balise « Animateur
+// Club ») ; sa première connexion ici crée le compte User rôle
+// ANIMATOR (rapprochement par email) et ouvre l'écran « Mon club »
+// (ANIM-1), sans session de jeu - la session de jeu animée se
+// résout côté serveur depuis ses clubs (lib/animSession.ts).
+export const {
+  handlers: animHandlers,
+  auth: authAnim,
+  signOut: signOutAnim,
+} = NextAuth({
+  trustHost: true,
+  // Routes dédiées : montées dans
+  // app/api/auth-anim/[...nextauth]/route.ts. Le basePath est
+  // EXPPLICITE : @auth/core dérive l'action (csrf, callback,
+  // signout…) en retirant CE préfixe du chemin de la requête.
+  basePath: "/api/auth-anim",
+  session: { strategy: "jwt" },
+  cookies: {
+    sessionToken: {
+      name: "sgclub.anim-token",
+      options: cookieOptions,
+    },
+    csrfToken: {
+      name: "sgclub.anim.csrf-token",
+      options: cookieOptions,
+    },
+    callbackUrl: {
+      name: "sgclub.anim.callback-url",
+      options: cookieOptions,
+    },
+  },
+  pages: { signIn: "/login" },
+  providers: [
+    Credentials({
+      credentials: {
+        mode: {},
+        code: {},
+        email: {},
+      },
+      authorize: async (raw) => {
+        const emailAnim = (raw?.email ?? "").toString().trim().toLowerCase();
+        const codeAnim = (raw?.code ?? "").toString().trim().toUpperCase();
+        if (!emailAnim || !CODE_6_RE.test(codeAnim)) return null;
+
+        const animateur = await prisma.animateurPotentiel.findUnique({
+          where: { email: emailAnim },
+        });
+        // Fiche inconnue, code non généré, code différent ou
+        // animateur écarté : refus identique, sans indice.
+        if (
+          !animateur ||
+          !animateur.codeAnimateur ||
+          animateur.codeAnimateur !== codeAnim ||
+          animateur.statut === "ECARTE"
+        ) {
+          return null;
+        }
+
+        // Compte de connexion : créé au premier login animateur,
+        // rapproché par email (le compte peut déjà exister s'il joue
+        // aussi - son rôle passe alors à ANIMATOR en base).
+        let user = await prisma.user.findUnique({ where: { email: emailAnim } });
+        if (!user) {
+          const morceaux = animateur.nom.split(/\s+/).filter(Boolean);
+          const prenom = morceaux[0] ?? animateur.nom;
+          const reste = morceaux.slice(1).join(" ");
+          user = await prisma.user.create({
+            data: {
+              email: emailAnim,
+              firstName: prenom,
+              lastName: reste === "" ? animateur.nom : reste,
+              role: "ANIMATOR",
+            },
+          });
+        } else if (user.role === "PLAYER") {
+          user = await prisma.user.update({
+            where: { id: user.id },
+            data: { role: "ANIMATOR" },
+          });
+        }
+        return {
+          id: user.id,
+          email: user.email,
+          name: user.firstName + " " + user.lastName,
+          role: "ANIMATOR",
+          // L'entrée BO animateur n'ouvre AUCUNE session de jeu :
+          // sessionId vide, la session animée se résout autrement
+          // (lib/animSession.ts).
+          sessionId: "",
+          animateurPotentielId: animateur.id,
+        };
+      },
+    }),
+  ],
+  callbacks: {
+    jwt({ token, user }) {
+      if (user) {
+        token.role = user.role;
+        token.sessionId = user.sessionId;
+        token.animateurPotentielId = user.animateurPotentielId;
+      }
+      return token;
+    },
+    session({ session, token }) {
+      if (session.user) {
+        session.user.id = token.sub ?? "";
         session.user.role = token.role as string;
         session.user.sessionId = token.sessionId as string;
         session.user.animateurPotentielId =

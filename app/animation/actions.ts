@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 
-import { auth } from "@/lib/auth";
+import { cookies } from "next/headers";
+
+import { ANIM_SESSION_COOKIE, animEmailOrNull, requireAnimatorSessionId } from "@/lib/animSession";
 import { prisma, withSessionLock } from "@/lib/db";
 import { openStepOf } from "@/lib/orders";
 import { bumpRevision } from "@/lib/realtime";
@@ -19,12 +21,71 @@ import { resetSimulation, resolveCurrentStep } from "@/lib/simulation";
 const CHRONO_PAUSE_SECONDS = 600; // pause de jeu : 10 minutes
 
 async function requireAnimatorSession(): Promise<{ sessionId: string }> {
-  const session = await auth();
-  const role = session?.user?.role;
-  if (!session?.user?.sessionId || (role !== "ANIMATOR" && role !== "ADMIN")) {
-    throw new Error("Action réservée à l'animateur de la session.");
+  return { sessionId: await requireAnimatorSessionId() };
+}
+
+// Choix de la session à animer (brique C11) : l'animateur clique une
+// session de l'un de ses clubs dans la barre de sessions. Le choix
+// est mémorisé dans un cookie dédié, distinct des cookies de session
+// joueur et animateur, pour ne pas perturber le double login.
+export async function choisirSessionAnimationAction(sessionId: string): Promise<void> {
+  const email = await animEmailOrNull();
+  if (!email) {
+    throw new Error("Action réservée à l'animateur.");
   }
-  return { sessionId: session.user.sessionId };
+  const animateur = await prisma.animateurPotentiel.findUnique({
+    where: { email },
+    select: { id: true },
+  });
+  if (!animateur) {
+    throw new Error("Animateur introuvable.");
+  }
+  const clubs = await prisma.club.findMany({
+    where: { animateurId: animateur.id },
+    select: { id: true },
+  });
+  const clubSession = await prisma.clubSession.findUnique({
+    where: { id: sessionId },
+    select: { clubId: true },
+  });
+  const owns =
+    clubSession !== null &&
+    clubs.some((club) => club.id === clubSession.clubId);
+  if (!owns) {
+    throw new Error("Session non rattachée à l'un de vos clubs.");
+  }
+  const store = await cookies();
+  store.set(ANIM_SESSION_COOKIE, sessionId, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+  revalidatePath("/animation", "layout");
+}
+
+// Ouverture d'une session démo par code d'invitation (brique C11) :
+// pour animer sans club rattaché (session de démonstration).
+export async function ouvrirSessionParCodeAction(formData: FormData): Promise<void> {
+  const code = String(formData.get("code") ?? "").trim();
+  if (!/^\d{6}$/.test(code)) {
+    throw new Error("Code d'invitation invalide (6 chiffres attendus).");
+  }
+  const clubSession = await prisma.clubSession.findUnique({
+    where: { invitationCode: code },
+    select: { id: true, isOpen: true },
+  });
+  if (!clubSession || !clubSession.isOpen) {
+    throw new Error("Aucune session ouverte pour ce code d'invitation.");
+  }
+  const store = await cookies();
+  store.set(ANIM_SESSION_COOKIE, clubSession.id, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+  revalidatePath("/animation", "layout");
 }
 
 export async function validateCurrentStepAction(): Promise<void> {

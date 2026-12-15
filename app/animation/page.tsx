@@ -1,13 +1,14 @@
 import PendingButton from "@/components/PendingButton";
 import { redirect } from "next/navigation";
 
-import { auth } from "@/lib/auth";
+import { requireAnimationSession } from "@/lib/animSession";
 import { prisma } from "@/lib/db";
 import { buildClubSignals } from "@/lib/animation";
 
 import Chrono from "@/components/player/Chrono";
 import BoShell from "@/components/animation/BoShell";
 import BoTabs from "@/components/animation/BoTabs";
+import SessionBar from "@/components/animation/SessionBar";
 import AutoRefresh from "@/components/animation/AutoRefresh";
 
 import {
@@ -53,17 +54,48 @@ const VBAR_OF: Record<string, string> = {
 };
 
 export default async function AnimationPage() {
-  const session = await auth();
-  if (!session?.user?.sessionId) {
-    redirect("/login");
-  }
-  const role = session.user.role;
-  if (role !== "ANIMATOR" && role !== "ADMIN") {
-    redirect("/");
+  const { animUser, sessionId } = await requireAnimationSession();
+
+  // Sessions des clubs de l'animateur (brique C11) : elles alimentent
+  // la barre de choix de session ; l'entrée animateur n'ouvre aucune
+  // session de jeu par défaut.
+  const animateur = await prisma.animateurPotentiel.findUnique({
+    where: { email: animUser.email },
+    select: { id: true },
+  });
+  const clubs = animateur
+    ? await prisma.club.findMany({
+        where: { animateurId: animateur.id },
+        select: { id: true },
+      })
+    : [];
+  const animSessions =
+    clubs.length > 0
+      ? await prisma.clubSession.findMany({
+          where: { clubId: { in: clubs.map((club) => club.id) } },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, name: true, invitationCode: true, isOpen: true },
+        })
+      : [];
+
+  if (!sessionId) {
+    return (
+      <BoShell subtitle="Animation" env="animation">
+        <div className="panel">
+          <h2>Aucune session à animer</h2>
+          <p>
+            Choisissez une session de l&apos;un de vos clubs ci-dessous, ou
+            saisissez le code d&apos;invitation d&apos;une session de
+            démonstration. Le choix reste mémorisé pour vos prochaines visites.
+          </p>
+        </div>
+        <SessionBar sessions={animSessions} sessionId={null} />
+      </BoShell>
+    );
   }
 
   const clubSession = await prisma.clubSession.findUnique({
-    where: { id: session.user.sessionId },
+    where: { id: sessionId },
     include: {
       sessionSteps: true,
       memberships: {
@@ -77,7 +109,9 @@ export default async function AnimationPage() {
     },
   });
   if (!clubSession) {
-    redirect("/login");
+    // Session résolue mais introuvable en base (supprimée entre les
+    // deux lectures) : retour au choix de session, jamais au login.
+    redirect("/animation");
   }
 
   const duration = clubSession.stepDurationMonths;
@@ -114,7 +148,7 @@ export default async function AnimationPage() {
       .map((event) => ({ dealName: deal.name, event }))
   );
 
-  const animatorName = session.user.name ?? "";
+  const animatorName = animUser.name ?? "";
 
   // Déroulé de séance (maquette BO-1 : modules et pauses, l'étape
   // courante en orange avec les confirmations en direct).
@@ -164,6 +198,8 @@ export default async function AnimationPage() {
         }
       >
         <BoTabs active="session" />
+
+        <SessionBar sessions={animSessions} sessionId={sessionId} />
 
         <div className="bo-step">
           {partieTerminee ? (

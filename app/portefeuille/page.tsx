@@ -555,7 +555,6 @@ export default async function PortefeuillePage() {
     currentStep === null
       ? `Partie terminée · mode simulation`
       : `Étape ${currentStep + 1}/5 · mode simulation`;
-  const canAnimate = user.role === "ANIMATOR" || user.role === "ADMIN";
 
   // Géométrie du bar-graphe empilé (brique S7e, repère 460 × 380) :
   // viewBox calibré sur la largeur réelle de rendu (~442 px) pour
@@ -619,7 +618,6 @@ export default async function PortefeuillePage() {
       active="portefeuille"
       userName={user.name ?? ""}
       subtitle={subtitle}
-      canAnimate={canAnimate}
     >
       <StepBand
         steps={membership.session.sessionSteps}

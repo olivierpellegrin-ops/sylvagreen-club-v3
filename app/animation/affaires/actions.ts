@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { auth } from "@/lib/auth";
+import { requireAnimatorSessionId } from "@/lib/animSession";
 import { bumpRevision } from "@/lib/realtime";
 import { prisma, withSessionLock } from "@/lib/db";
 import { buildStandardSchedule, standardPartCents } from "@/lib/engine/schedule";
@@ -21,14 +21,8 @@ import { canForceCloseDeal, canReopenDeal, isDealEditable } from "@/lib/dealGuar
 // La validation du formulaire vit dans lib/dealForm.ts (module pur,
 // partagé avec la sauvegarde du stock).
 
-async function requireAnimatorSessionId(): Promise<string> {
-  const session = await auth();
-  const role = session?.user?.role;
-  if (!session?.user?.sessionId || (role !== "ANIMATOR" && role !== "ADMIN")) {
-    throw new Error("Action réservée à l'animateur de la session.");
-  }
-  return session.user.sessionId;
-}
+// Brique C11 : la session à animer vient de l'environnement animateur
+// (lib/animSession), plus du JWT joueur.
 
 // Édition d'une affaire simulée ÉDITABLE (pop-up BO-10 v2, état 2 de
 // la maquette) : tant qu'aucun joueur n'a pris position et qu'aucune

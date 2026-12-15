@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 
@@ -20,6 +20,17 @@ export default function LoginPage() {
   const router = useRouter();
 
   const [profil, setProfil] = useState<"joueur" | "animateur">("joueur");
+  useEffect(() => {
+    // Brique C11 : une redirection vers /login?profil=animateur (fin
+    // de session animateur, garde des écrans du BO) rouvre directement
+    // l'onglet animateur.
+    if (
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("profil") === "animateur"
+    ) {
+      setProfil("animateur");
+    }
+  }, []);
   const [code, setCode] = useState("");
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
@@ -82,13 +93,30 @@ export default function LoginPage() {
     }
     setPending(true);
     try {
-      const result = await signIn("credentials", {
-        mode: "animator",
-        code,
-        email,
-        redirect: false,
+      // Brique C11 : la connexion animateur passe par l'instance
+      // Auth.js DÉDIÉE (/api/auth-anim, cookie sgclub.anim-token) -
+      // le profil joueur connecté sur ce PC n'est PAS touché, les
+      // deux sessions coexistent. Le flux est celui du client
+      // next-auth : jeton CSRF puis POST callback/credentials.
+      const csrfRes = await fetch("/api/auth-anim/csrf");
+      if (!csrfRes.ok) {
+        setMessage("Erreur réseau. Réessayez.");
+        return;
+      }
+      const { csrfToken } = await csrfRes.json();
+      const res = await fetch("/api/auth-anim/callback/credentials", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          csrfToken,
+          mode: "animator",
+          code,
+          email,
+          callbackUrl: "/mon-club",
+          json: "true",
+        }),
       });
-      if (result?.error) {
+      if (!res.ok) {
         setMessage("Connexion impossible. Vérifiez le code animateur et l'email.");
         return;
       }
@@ -147,8 +175,16 @@ export default function LoginPage() {
   return (
     <main className="auth-layout">
       <div className="auth-card">
-        <p className="hero-kicker">SylvaGreen Club</p>
-        <h1>Entrée dans la session</h1>
+        <p className="hero-kicker">
+          SylvaGreen Club
+          {/* Brique C11 : badge de profil à côté du titre, non
+              activable - il RÉPOND à l'onglet choisi, il ne pilote
+              rien (les onglets Joueur / Animateur font la bascule). */}
+          <span className="login-profil-badge">
+            {profil === "animateur" ? "Animateur" : "Joueur"}
+          </span>
+        </p>
+        <h1>{profil === "animateur" ? "Espace animateur" : "Entrée dans la session"}</h1>
 
         <div className="login-profils" role="tablist">
           <button

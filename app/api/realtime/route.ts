@@ -1,4 +1,5 @@
-import { auth } from "@/lib/auth";
+import { auth, authAnim } from "@/lib/auth";
+import { resolveAnimSessionId } from "@/lib/animSession";
 import { sessionRevision } from "@/lib/realtime";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
@@ -24,8 +25,23 @@ const HEARTBEAT_MS = 20_000;
 const MAX_STREAM_MS = 280_000;
 
 export async function GET(request: Request): Promise<Response> {
+  // Brique C11 : la révision sert aussi aux écrans du back-office
+  // animateur (projection, rafraîchis en direct). D'abord la session
+  // joueur ; sinon l'environnement animateur (cookie sgclub.anim-token)
+  // et la session résolue côté serveur.
+  let sessionId: string | null = null;
   const session = await auth();
-  const sessionId = session?.user?.sessionId;
+  sessionId = session?.user?.sessionId ?? null;
+  if (!sessionId) {
+    const animSession = await authAnim();
+    const animRole = animSession?.user?.role;
+    if (
+      animSession?.user?.email &&
+      (animRole === "ANIMATOR" || animRole === "ADMIN")
+    ) {
+      sessionId = await resolveAnimSessionId(animSession.user.email);
+    }
+  }
   if (!sessionId) {
     return new Response("Non authentifié.", { status: 401 });
   }

@@ -217,7 +217,6 @@ export default async function DealPage({
     currentStep === null
       ? `Partie terminée · mode simulation`
       : `Étape ${currentStep + 1}/5 · mode simulation`;
-  const canAnimate = user.role === "ANIMATOR" || user.role === "ADMIN";
 
   // Bandeau de refus de prise de position (correctif 03/12) : la
   // confirmation a été refusée au moment du clic — la part a été
@@ -277,7 +276,6 @@ export default async function DealPage({
       active="catalogue"
       userName={user.name ?? ""}
       subtitle={subtitle}
-      canAnimate={canAnimate}
     >
       <StepBand
         steps={membership.session.sessionSteps}

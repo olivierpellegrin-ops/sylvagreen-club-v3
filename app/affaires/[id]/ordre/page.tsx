@@ -316,14 +316,12 @@ export default async function OrderPage({
     currentStep === null
       ? `Partie terminée · mode simulation`
       : `Étape ${currentStep + 1}/5 · mode simulation`;
-  const canAnimate = user.role === "ANIMATOR" || user.role === "ADMIN";
 
   return (
     <PlayerShell
       active="catalogue"
       userName={user.name ?? ""}
       subtitle={subtitle}
-      canAnimate={canAnimate}
     >
       <StepBand
         steps={membership.session.sessionSteps}

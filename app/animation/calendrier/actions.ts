@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { auth } from "@/lib/auth";
+import { requireAnimatorSessionId } from "@/lib/animSession";
 import { prisma, withSessionLock } from "@/lib/db";
 import { bumpRevision } from "@/lib/realtime";
 
@@ -25,9 +25,12 @@ export async function moveDealAction(
   dealId: string,
   appearAtStep: number
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await auth();
-  const role = session?.user?.role;
-  if (!session?.user?.sessionId || (role !== "ANIMATOR" && role !== "ADMIN")) {
+  // Brique C11 : la session à animer vient de l'environnement animateur
+  // (lib/animSession), plus du JWT joueur.
+  let sessionId: string;
+  try {
+    sessionId = await requireAnimatorSessionId();
+  } catch {
     return { ok: false, error: "Action réservée à l'animateur de la session." };
   }
 
@@ -41,12 +44,12 @@ export async function moveDealAction(
   // session — le déplacement ne peut s'entrelacer ni avec une prise
   // de position, ni avec une validation d'étape qui ouvrirait le
   // jalon suivant.
-  const moved = await withSessionLock(session.user.sessionId, async (tx) => {
+  const moved = await withSessionLock(sessionId, async (tx) => {
     const deal = await tx.deal.findUnique({
       where: { id: parsed.data.dealId },
       include: { positions: true },
     });
-    if (!deal || deal.sessionId !== session.user.sessionId) {
+    if (!deal || deal.sessionId !== sessionId) {
       return { ok: false, error: "Affaire inconnue dans cette session." };
     }
     if (deal.positions.length > 0) {
@@ -82,7 +85,7 @@ export async function moveDealAction(
   if (!moved.ok) {
     return moved;
   }
-  await bumpRevision(session.user.sessionId);
+  await bumpRevision(sessionId);
 
   revalidatePath("/animation/calendrier");
   revalidatePath("/animation/affaires");

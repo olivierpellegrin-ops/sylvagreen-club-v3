@@ -9,8 +9,14 @@ import { deconnexion } from "@/components/session/deconnexion";
 // identite du joueur, navigation a six onglets, corps de page.
 // C8 : l'onglet « Vitrine » ouvre la vitrine régionale CLB-V du club
 // auquel le compte est rattaché (spec clubs v3.1 §9).
-// Les comptes animateur/administrateur voient un onglet supplementaire
-// vers le mini-cockpit d'animation (brique S5).
+//
+// Brique C11 « séparation des environnements » : le front-office
+// joueur ne porte PLUS AUCUN onglet back-office - « Mon club » et
+// « Animation » vivent désormais dans l'ENVIRONNEMENT animateur
+// (cookie sgclub.anim-token, onglets « Mon club » / « Animation » du
+// BoShell). Un compte animateur qui joue reste un joueur comme les
+// autres ici ; s'il veut animer, il ouvre la connexion animateur à
+// côté (les deux profils coexistent sur le même PC).
 
 export type PlayerTab =
   | "catalogue"
@@ -18,9 +24,7 @@ export type PlayerTab =
   | "portefeuille"
   | "documents"
   | "guide"
-  | "parametres"
-  | "animation"
-  | "mon-club";
+  | "parametres";
 
 const TABS: ReadonlyArray<{ key: PlayerTab; label: string; href: string }> = [
   { key: "catalogue", label: "Catalogue", href: "/" },
@@ -31,35 +35,23 @@ const TABS: ReadonlyArray<{ key: PlayerTab; label: string; href: string }> = [
   { key: "parametres", label: "Paramètres", href: "/parametres" },
 ];
 
-const ANIMATION_TAB = { key: "animation" as PlayerTab, label: "Animation", href: "/animation" };
-
-// C10 (ANIM-1) : onglet « Mon club », le back-office de l'animateur
-// de club — affaires affectées, catalogue éligible, membres, sessions.
-const MON_CLUB_TAB = { key: "mon-club" as PlayerTab, label: "Mon club", href: "/mon-club" };
-
 export default function PlayerShell({
   active,
   userName,
   subtitle,
-  canAnimate = false,
   children,
 }: {
   active: PlayerTab;
   userName: string;
   subtitle: string;
-  canAnimate?: boolean;
   children: ReactNode;
 }) {
-  const tabs = canAnimate
-    ? [...TABS, ANIMATION_TAB, MON_CLUB_TAB]
-    : TABS;
-
   return (
     <div className="app-frame">
-      {/* Passe S10e : le front-office vit pendant la séance —
+      {/* Passe S10e : le front-office vit pendant la séance -
           barrière, catalogues, jauges et révélations arrivent sans
           F5 quand l'animateur agit (polling 10 s ; une vraie couche
-          événementielle — SSE/WebSocket — viendra avec la brique
+          événementielle - SSE/WebSocket - viendra avec la brique
           temps réel). L'état client (choix de part FO-3) survit au
           router.refresh. */}
       <AutoRefresh intervalMs={10000} />
@@ -81,7 +73,7 @@ export default function PlayerShell({
         </div>
       </header>
       <nav className="app-nav">
-        {tabs.map((tab) => (
+        {TABS.map((tab) => (
           <Link
             key={tab.key}
             href={tab.href}

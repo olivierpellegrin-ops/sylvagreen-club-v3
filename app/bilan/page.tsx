@@ -117,7 +117,6 @@ export default async function BilanPage() {
   // pédagogique « ≈ X %/an simulés ».
   const parAn = (cumul * 12) / HORIZON_MONTHS;
 
-  const canAnimate = user.role === "ANIMATOR" || user.role === "ADMIN";
   const horizonAnnees = Math.round(HORIZON_MONTHS / 12);
 
   return (
@@ -125,7 +124,6 @@ export default async function BilanPage() {
       active="portefeuille"
       userName={user.name ?? ""}
       subtitle={`Bilan de session · ${membership.session.name}`}
-      canAnimate={canAnimate}
     >
       <div className="fiche-cta bilan-top">
         <Link className="pbtn ghost tiny" href="/portefeuille">

@@ -1,11 +1,20 @@
 "use server";
 
-import { signOut } from "@/lib/auth";
+import { signOut, signOutAnim } from "@/lib/auth";
 
-// Recette 12/12 (retour d'Olivier) : il manquait un bouton
-// « Déconnexion » à côté de l'identité — sans lui, impossible de
-// changer de profil (joueur ↔ animateur) pendant la recette.
-// Efface le cookie de session du jeu et ramène à l'écran /login.
+// Brique C11 « séparation des environnements » : DEUX déconnexions,
+// une par profil. Chaque bouton n'efface QUE le cookie de son
+// profil - se déconnecter animateur ne déconnecte pas le joueur
+// connecté sur le même PC (et inversement).
+
+// Déconnexion JOUEUR (cookie sgclub.player-token) - bandeau du
+// front-office (PlayerShell).
 export async function deconnexion(): Promise<void> {
   await signOut({ redirectTo: "/login" });
+}
+
+// Déconnexion ANIMATEUR (cookie sgclub.anim-token) - bandeau du
+// back-office (BoShell : Mon club + Animation).
+export async function deconnexionAnimateur(): Promise<void> {
+  await signOutAnim({ redirectTo: "/login?profil=animateur" });
 }

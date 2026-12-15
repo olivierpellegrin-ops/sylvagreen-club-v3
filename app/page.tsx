@@ -190,14 +190,11 @@ export default async function CataloguePage() {
       : `Étape ${currentStep + 1}/5 · mode simulation`;
 
   const deadline = membership.session.stepEndsAt?.toISOString() ?? null;
-  const canAnimate = user.role === "ANIMATOR" || user.role === "ADMIN";
-
   return (
     <PlayerShell
       active="catalogue"
       userName={user.name ?? ""}
       subtitle={subtitle}
-      canAnimate={canAnimate}
     >
       <StepBand
         steps={membership.session.sessionSteps}
