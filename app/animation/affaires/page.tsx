@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { auth } from "@/lib/auth";
+import { requireAnimationSession } from "@/lib/animSession";
 import { prisma } from "@/lib/db";
 import { maxSubscribers } from "@/lib/engine/projection";
 import {
@@ -192,15 +192,11 @@ export default async function AffairesPage({
     statut?: string;
   }>;
 }) {
-  const session = await auth();
-  if (!session?.user?.sessionId) {
-    redirect("/login");
+  const { animUser, sessionId } = await requireAnimationSession();
+  if (!sessionId) {
+    redirect("/animation");
   }
-  const role = session.user.role;
-  if (role !== "ANIMATOR" && role !== "ADMIN") {
-    redirect("/");
-  }
-  const mySessionId = session.user.sessionId;
+  const mySessionId = sessionId;
 
   const params = await searchParams;
   // Club sélectionné dans le sélecteur (défaut : le club de

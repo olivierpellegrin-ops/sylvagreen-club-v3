@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { auth } from "@/lib/auth";
+import { requireAnimatorUser } from "@/lib/animSession";
 import { prisma } from "@/lib/db";
 import { departementParCode, porteeEntre } from "@/lib/departements";
 import { euros } from "@/lib/format";
@@ -31,12 +31,8 @@ export default async function MonClubPage({
 }: {
   searchParams: Promise<{ club?: string }>;
 }) {
-  const session = await auth();
-  const role = session?.user?.role;
-  if (!session?.user) redirect("/login");
-  if (role !== "ANIMATOR" && role !== "ADMIN") redirect("/login");
-  const email = session.user.email?.trim().toLowerCase() ?? "";
-  if (!email) redirect("/login");
+  const animUser = await requireAnimatorUser();
+  const email = animUser.email;
 
   const sp = await searchParams;
 
@@ -46,7 +42,7 @@ export default async function MonClubPage({
 
   if (!animateur || animateur.statut === "ECARTE") {
     return (
-      <BoShell subtitle="Mon club">
+      <BoShell env="mon-club" subtitle="Mon club">
         <div className="card">
           <h2 className="card-t">Aucune fiche animateur</h2>
           <div className="encadre">
@@ -67,7 +63,7 @@ export default async function MonClubPage({
 
   if (clubs.length === 0) {
     return (
-      <BoShell subtitle="Mon club">
+      <BoShell env="mon-club" subtitle="Mon club">
         <div className="card">
           <h2 className="card-t">Aucun club affecté</h2>
           <div className="encadre">
@@ -133,7 +129,7 @@ export default async function MonClubPage({
   const deptNom = departementParCode(club.codeDept)?.nom ?? club.codeDept;
 
   return (
-    <BoShell subtitle={`Mon club · ${club.nom}`}>
+    <BoShell env="mon-club" subtitle={`Mon club · ${club.nom}`}>
       {clubs.length > 1 ? (
         <div className="mc-onglets">
           {clubs.map((c) => (

@@ -4854,3 +4854,87 @@ main.anim-page .sim .sim-edit:hover .sim-name {
 .mc-ligne input[type="text"] {
   width: 180px;
 }
+
+/* ============================================================ */
+/* Brique C11 : séparation des environnements joueur/animateur   */
+/* ============================================================ */
+
+/* Badge de profil sur l'écran d'entrée (login) : pill non activable
+   posée à côté du titre SylvaGreen Club. Elle affiche le profil de
+   CE login (Joueur ou Animateur) - purement informative. */
+.login-profil-badge {
+  display: inline-block;
+  margin-left: 12px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--sg-green);
+  color: var(--sg-green);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  user-select: none;
+  vertical-align: middle;
+}
+
+/* Onglets d'environnement du back-office animation : « Mon club »
+   et « Animation ». Ils se posent en tête du corps du shell. */
+.env-tabs {
+  margin-bottom: 16px;
+}
+
+/* Barre de choix de la session à animer (vue Session). */
+.session-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 16px;
+}
+
+.session-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.session-chip {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--sg-green);
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.session-chip.cur {
+  background: var(--sg-green);
+  color: #06251a;
+  font-weight: 700;
+  cursor: default;
+}
+
+.session-code-form {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.session-code-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.session-code-form input {
+  width: 110px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(6, 37, 26, 0.25);
+  font-size: 14px;
+  letter-spacing: 0.2em;
+}

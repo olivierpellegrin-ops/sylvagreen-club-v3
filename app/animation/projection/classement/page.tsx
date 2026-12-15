@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-import { auth } from "@/lib/auth";
+import { requireAnimationSession } from "@/lib/animSession";
 import { prisma } from "@/lib/db";
 import { euros } from "@/lib/format";
 import {
@@ -24,17 +24,13 @@ import AutoRefresh from "@/components/animation/AutoRefresh";
 const REFRESH_MS = 10_000;
 
 export default async function ProjectionClassementPage() {
-  const session = await auth();
-  if (!session?.user?.sessionId) {
-    redirect("/login");
-  }
-  const role = session.user.role;
-  if (role !== "ANIMATOR" && role !== "ADMIN") {
-    redirect("/");
+  const { animUser, sessionId } = await requireAnimationSession();
+  if (!sessionId) {
+    redirect("/animation");
   }
 
   const clubSession = await prisma.clubSession.findUnique({
-    where: { id: session.user.sessionId },
+    where: { id: sessionId },
     include: {
       sessionSteps: true,
       memberships: {

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import { auth } from "@/lib/auth";
+import { animEmailOrNull } from "@/lib/animSession";
 import { prisma } from "@/lib/db";
 import { porteeEntre } from "@/lib/departements";
 
@@ -19,13 +19,12 @@ export type MonClubEtat = { ok: boolean; message: string };
 // Récupère l'animateur connecté + le club SI le club lui appartient.
 // Null = refus silencieux (garde des écrans S8).
 async function contexte(clubId: string) {
-  const session = await auth();
-  const role = session?.user?.role;
-  if (!session?.user?.email || (role !== "ANIMATOR" && role !== "ADMIN")) {
+  const email = await animEmailOrNull();
+  if (!email) {
     return null;
   }
   const animateur = await prisma.animateurPotentiel.findUnique({
-    where: { email: session.user.email },
+    where: { email },
   });
   if (!animateur || animateur.statut === "ECARTE") return null;
   const club = await prisma.club.findFirst({

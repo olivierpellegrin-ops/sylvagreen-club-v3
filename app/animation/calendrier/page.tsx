@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { auth } from "@/lib/auth";
+import { requireAnimationSession } from "@/lib/animSession";
 import { prisma } from "@/lib/db";
 import { euros } from "@/lib/format";
 import { HORIZON_MONTHS } from "@/lib/simulation";
@@ -48,17 +48,13 @@ function segClassOf(eventType: string): string {
 }
 
 export default async function CalendrierPage() {
-  const session = await auth();
-  if (!session?.user?.sessionId) {
-    redirect("/login");
-  }
-  const role = session.user.role;
-  if (role !== "ANIMATOR" && role !== "ADMIN") {
-    redirect("/");
+  const { animUser, sessionId } = await requireAnimationSession();
+  if (!sessionId) {
+    redirect("/animation");
   }
 
   const clubSession = await prisma.clubSession.findUnique({
-    where: { id: session.user.sessionId },
+    where: { id: sessionId },
     include: {
       sessionSteps: true,
       deals: { include: { scheduleEntries: true, events: true, positions: true } },

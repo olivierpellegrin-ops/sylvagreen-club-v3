@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { auth } from "@/lib/auth";
+import { requireAnimationSession } from "@/lib/animSession";
 import { prisma } from "@/lib/db";
 import { positionFlows, positionGainsCents } from "@/lib/engine/flows";
 import { euros, percent } from "@/lib/format";
@@ -41,13 +41,9 @@ export default async function JoueurPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const session = await auth();
-  if (!session?.user?.sessionId) {
-    redirect("/login");
-  }
-  const role = session.user.role;
-  if (role !== "ANIMATOR" && role !== "ADMIN") {
-    redirect("/");
+  const { animUser, sessionId } = await requireAnimationSession();
+  if (!sessionId) {
+    redirect("/animation");
   }
 
   // Le joueur consulté doit appartenir à la session animée.
@@ -63,7 +59,7 @@ export default async function JoueurPage({
       },
     },
   });
-  if (!membership || membership.sessionId !== session.user.sessionId) {
+  if (!membership || membership.sessionId !== sessionId) {
     redirect("/animation/joueurs");
   }
 

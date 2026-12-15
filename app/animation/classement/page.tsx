@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-import { auth } from "@/lib/auth";
+import { requireAnimationSession } from "@/lib/animSession";
 import { prisma } from "@/lib/db";
 import { euros } from "@/lib/format";
 import {
@@ -22,17 +22,13 @@ import BoTabs from "@/components/animation/BoTabs";
 // il joue aussi dans le club (joueur de test).
 
 export default async function ClassementPage() {
-  const session = await auth();
-  if (!session?.user?.sessionId) {
-    redirect("/login");
-  }
-  const role = session.user.role;
-  if (role !== "ANIMATOR" && role !== "ADMIN") {
-    redirect("/");
+  const { animUser, sessionId } = await requireAnimationSession();
+  if (!sessionId) {
+    redirect("/animation");
   }
 
   const clubSession = await prisma.clubSession.findUnique({
-    where: { id: session.user.sessionId },
+    where: { id: sessionId },
     include: {
       sessionSteps: true,
       memberships: {
@@ -71,7 +67,7 @@ export default async function ClassementPage() {
     lastValidatedStep
   );
 
-  const meEmail = session.user.email?.toLowerCase() ?? null;
+  const meEmail = animUser.email.toLowerCase();
   const maxValeur = rows.reduce((max, row) => Math.max(max, row.valeurCents), 0);
 
   const sousTitre =
