@@ -53,7 +53,47 @@ const VBAR_OF: Record<string, string> = {
   "sig-absent": "v-abs",
 };
 
-export default async function AnimationPage() {
+// Messages d'erreur du choix de session (brique C11) : les actions
+// choisirSessionAnimationAction et ouvrirSessionParCodeAction
+// redirgent ici avec ?erreur=<code> au lieu de lever une erreur
+// serveur (crash de la page en dev).
+const ERREURS_SESSION: Record<string, string> = {
+  "code-invalide":
+    "Code d'invitation invalide : le code d'une session comporte 6 chiffres (celui affiché sur l'onglet Mon club). Ce n'est pas le code d'activation du club.",
+  "session-introuvable":
+    "Aucune session ouverte ne correspond à ce code d'invitation.",
+  "session-non-rattachee":
+    "Cette session n'appartient pas à l'un de vos clubs.",
+  animateur: "Action réservée à l'animateur connecté.",
+};
+
+function SessionErreur({ code }: { code: string }) {
+  const message = ERREURS_SESSION[code] ?? "Impossible d'ouvrir cette session.";
+  return (
+    <p
+      style={{
+        margin: "0 0 16px",
+        padding: "10px 14px",
+        borderRadius: 10,
+        border: "1px solid #d9534f",
+        background: "#fdecea",
+        color: "#8a1f1f",
+        fontSize: 13.5,
+        fontWeight: 600,
+      }}
+    >
+      {message}
+    </p>
+  );
+}
+
+export default async function AnimationPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ erreur?: string | string[] }>;
+}) {
+  const params = await searchParams;
+  const erreurCode = typeof params.erreur === "string" ? params.erreur : null;
   const { animUser, sessionId } = await requireAnimationSession();
 
   // Sessions des clubs de l'animateur (brique C11) : elles alimentent
@@ -89,6 +129,7 @@ export default async function AnimationPage() {
             démonstration. Le choix reste mémorisé pour vos prochaines visites.
           </p>
         </div>
+        {erreurCode ? <SessionErreur code={erreurCode} /> : null}
         <SessionBar sessions={animSessions} sessionId={null} />
       </BoShell>
     );
@@ -199,6 +240,7 @@ export default async function AnimationPage() {
       >
         <BoTabs active="session" />
 
+        {erreurCode ? <SessionErreur code={erreurCode} /> : null}
         <SessionBar sessions={animSessions} sessionId={sessionId} />
 
         <div className="bo-step">
