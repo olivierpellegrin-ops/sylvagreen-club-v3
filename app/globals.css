@@ -4815,9 +4815,32 @@ main.anim-page .sim .sim-edit:hover .sim-name {
 /* C10 — ANIM-1 « Mon club » : grille de cartes et pastilles de portée */
 .mc-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  /* Retour Olivier 15/12 : trois colonnes explicites - identité
+     du club (Mon club + Mes sessions de jeu empilées), affaires
+     (affectées + catalogue), et une colonne MEMBRES PLUS LARGE
+     pour que la saisie du motif de blocage (R-CLB-14) tienne
+     ENTIEREMENT dans sa carte. */
+  grid-template-columns:
+    minmax(300px, 350px) minmax(320px, 1fr) minmax(340px, 1.35fr);
   gap: 14px;
   align-items: start;
+}
+
+.mc-col {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  min-width: 0;
+}
+
+.mc-card-membres {
+  min-width: 0;
+}
+
+@media (max-width: 1080px) {
+  .mc-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .mc-grid .card {
@@ -4853,6 +4876,7 @@ main.anim-page .sim .sim-edit:hover .sim-name {
 
 .mc-ligne input[type="text"] {
   width: 180px;
+  max-width: 100%;
 }
 
 /* ============================================================ */
