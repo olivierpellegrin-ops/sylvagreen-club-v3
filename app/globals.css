@@ -4962,3 +4962,23 @@ main.anim-page .sim .sim-edit:hover .sim-name {
   font-size: 14px;
   letter-spacing: 0.2em;
 }
+
+/* ==================================================================
+   C13 (15/12) - Rangée notation de l'éditeur d'affaires : le champ
+   Risque (une lettre A/B/C) se resserre sur sa valeur et se cale à
+   DROITE de la rangée (retour Olivier : la liste Risque chevauchait
+   le bouton « Détail du calcul » du champ note). Le select ne pousse
+   plus la rangée : le champ note reprend la place qu'exigent
+   l'input + le bouton, côte à côte, sans chevauchement.
+   ================================================================== */
+
+.ed-row .field-risk {
+  flex: 0 0 auto;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.ed-row .field-risk select {
+  width: 72px;
+  min-width: 72px;
+}
