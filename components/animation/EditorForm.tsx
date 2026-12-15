@@ -574,7 +574,7 @@ export default function EditorForm({
                   </a>
                 </span>
               </label>
-              <label className="field">
+              <label className="field field-risk">
                 Risque
                 <select name="riskProfile" defaultValue={initial.riskProfile}>
                   <option value="A">A</option>
