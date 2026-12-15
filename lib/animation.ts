@@ -14,7 +14,9 @@
 
 export interface SignalMembership {
   id: string;
-  user: { firstName: string; lastName: string };
+  // role (optionnel pour les appelants au select restreint) : seuls
+  // les PLAYER comptent dans les barres de signaux (C12).
+  user: { firstName: string; lastName: string; role?: string };
   playerSteps: ReadonlyArray<{
     step: number;
     status: string;
@@ -71,7 +73,18 @@ export function buildClubSignals(
   confirmedCount: number;
   pendingCount: number;
 } {
-  const signals: PlayerSignal[] = memberships.map((membership) => {
+  // C12 (Olivier 15/12) : les barres de signaux ne comptent que
+  // les JOUEURS. Les comptes animateur/admin membres de la session
+  // (le « Anim » du seed, l'animateur du club qui pilote
+  // l'écran) n'y figurent plus : un animateur qui veut jouer entre
+  // avec un compte joueur dédié (double login, autre fenêtre du
+  // navigateur). role absent (appelant sans select) = tout garder.
+  const joueurs = memberships.filter(
+    (membership) =>
+      membership.user.role === undefined ||
+      membership.user.role === "PLAYER"
+  );
+  const signals: PlayerSignal[] = joueurs.map((membership) => {
     const firstName = membership.user.firstName;
     const fullName = `${membership.user.lastName} ${firstName}`;
 

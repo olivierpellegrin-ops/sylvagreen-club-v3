@@ -118,6 +118,18 @@ export default async function AnimationPage({
         })
       : [];
 
+  // C12 (Olivier 15/12) : la session en cours d'animation figure
+  // toujours dans la barre de choix, chip active — y compris une
+  // session de démonstration sans club rattaché, ouverte par son
+  // code d'invitation.
+  if (sessionId && !animSessions.some((s) => s.id === sessionId)) {
+    const enCours = await prisma.clubSession.findUnique({
+      where: { id: sessionId },
+      select: { id: true, name: true, invitationCode: true, isOpen: true },
+    });
+    if (enCours) animSessions.unshift(enCours);
+  }
+
   if (!sessionId) {
     return (
       <BoShell subtitle="Animation" env="animation">
