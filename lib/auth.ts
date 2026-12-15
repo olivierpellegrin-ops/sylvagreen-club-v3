@@ -184,6 +184,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 export const {
   handlers: animHandlers,
   auth: authAnim,
+  signIn: signInAnim,
   signOut: signOutAnim,
 } = NextAuth({
   trustHost: true,
@@ -231,6 +232,19 @@ export const {
           animateur.codeAnimateur !== codeAnim ||
           animateur.statut === "ECARTE"
         ) {
+          // Trace serveur (console du npm run dev) : la raison EXACTE
+          // du refus, pour diagnostiquer un login animateur qui échoue.
+          // Le client continue de recevoir le même refus, sans indice.
+          const raison = !animateur
+            ? "fiche animateur absente de la base du jeu"
+            : !animateur.codeAnimateur
+              ? "aucun code généré pour cette fiche (BO, écran Animateurs)"
+              : animateur.codeAnimateur !== codeAnim
+                ? "code différent de celui attendu en base"
+                : "animateur écarté";
+          console.warn(
+            "[login animateur] refus pour " + emailAnim + " : " + raison
+          );
           return null;
         }
 
