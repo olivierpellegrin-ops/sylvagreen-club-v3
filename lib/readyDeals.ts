@@ -140,6 +140,17 @@ export const gamePushSchema = z.object({
     .nullable()
     .optional(),
   clubRaisePct: z.coerce.number().min(0).max(100).nullable().optional(),
+  // FO-3 (D4/D5 actés, spec chaine-apport-holding) : prix de
+  // l'équipement HT ; le BO envoie targetAmountCents = APPORT quand
+  // l'affaire porte un montage SPV (l'acompte de simulation devient
+  // l'apport réel, les parts des joueurs = 10 % de l'apport).
+  equipmentAmountCents: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(10_000_000_000)
+    .nullable()
+    .optional(),
   appearAtStep: z.coerce.number().int().min(0).max(4).optional(),
   eventScript: z.array(eventScriptItemSchema).max(5).nullable().optional(),
 });
@@ -174,6 +185,7 @@ export interface ReadyDealCreateData {
   clientContributionCents: number | null;
   clubRaiseCents: number | null;
   clubRaisePct: number | null;
+  equipmentAmountCents: number | null;
   appearAtStep: number;
   status: "NEW";
   eventScript: EventScriptItem[] | null;
@@ -209,6 +221,7 @@ export function mapGamePushToReadyDeal(
     clientContributionCents: payload.clientContributionCents ?? null,
     clubRaiseCents: payload.clubRaiseCents ?? null,
     clubRaisePct: payload.clubRaisePct ?? null,
+    equipmentAmountCents: payload.equipmentAmountCents ?? null,
     appearAtStep: payload.appearAtStep ?? 0,
     status: "NEW",
     eventScript: payload.eventScript ?? null,
@@ -247,6 +260,7 @@ export interface ImportSourceDeal {
   clientContributionCents: number | null;
   clubRaiseCents: number | null;
   clubRaisePct: number | null;
+  equipmentAmountCents: number | null;
   events: {
     anchorMonth: number;
     type: string;
@@ -281,6 +295,7 @@ export interface StockImportData {
   clientContributionCents: number | null;
   clubRaiseCents: number | null;
   clubRaisePct: number | null;
+  equipmentAmountCents: number | null;
   appearAtStep: number;
   eventScript: EventScriptItem[] | null;
 }
@@ -311,6 +326,7 @@ export function dealToStockImport(deal: ImportSourceDeal): StockImportData {
     clientContributionCents: deal.clientContributionCents,
     clubRaiseCents: deal.clubRaiseCents,
     clubRaisePct: deal.clubRaisePct,
+    equipmentAmountCents: deal.equipmentAmountCents,
     appearAtStep: deal.appearAtStep,
     eventScript:
       deal.events.length > 0

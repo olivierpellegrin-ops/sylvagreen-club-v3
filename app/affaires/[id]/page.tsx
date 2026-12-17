@@ -228,6 +228,7 @@ export default async function DealPage({
   const spvPret = montageSpv ? spvMontantFinance - spvApport : null;
   const spvApportClient = deal.clientContributionCents ?? 0;
   const spvFrais = deal.spvFeesCents;
+  const spvEquipement = deal.equipmentAmountCents;
   const spvRatioApport = deal.contributionRatioPct;
   const spvCollectePct = deal.clubRaisePct;
 
@@ -389,21 +390,23 @@ export default async function DealPage({
         <div className="card">
           <h3 className="card-t">Le montage proposé</h3>
           <dl className="kv">
-            <dt>Montant souscrit</dt>
+            <dt>{montageSpv ? "Apport souscrit (montage SPV)" : "Montant souscrit"}</dt>
             <dd>
               {euros(deal.targetAmountCents)}{" "}
-              {deal.type === "CREDIT_BAIL"
-                ? "(acompte du montage)"
-                : deal.type === "CAPITAL"
-                  ? "(montant de la levée)"
-                  : ""}
+              {montageSpv
+                ? "(apport du montage, base de souscription du club)"
+                : deal.type === "CREDIT_BAIL"
+                  ? "(acompte du montage)"
+                  : deal.type === "CAPITAL"
+                    ? "(montant de la levée)"
+                    : ""}
             </dd>
             <dt>Tranche de souscription</dt>
             <dd>
-              {euros(deal.partPerSubscriberCents)} (10 % de l&apos;affaire,
-              règle du jeu)
+              {euros(deal.partPerSubscriberCents)} (10 % de{" "}
+              {montageSpv ? "l&apos;apport" : "l&apos;affaire"}, règle du jeu)
             </dd>
-            <dt>Souscription du club</dt>
+            <dt>{montageSpv ? "Collecte du club (apport)" : "Souscription du club"}</dt>
             <dd>
               <span className="jauge" style={{ display: "inline-block", width: "160px", verticalAlign: "middle", marginRight: "8px" }}>
                 <i style={{ width: `${ratio}%` }} />
@@ -422,6 +425,12 @@ export default async function DealPage({
             Le financement réel — apport à souscrire (montage SPV)
           </h3>
           <dl className="kv">
+            {spvEquipement !== null ? (
+              <>
+                <dt>Prix de l&apos;équipement HT</dt>
+                <dd>{euros(spvEquipement)}</dd>
+              </>
+            ) : null}
             <dt>Montant à financer</dt>
             <dd>
               {euros(spvMontantFinance)}

@@ -272,6 +272,10 @@ model Deal {
   clientContributionCents Int?
   clubRaiseCents          Int?
   clubRaisePct            Float?
+  // FO-3 (D4/D5 actés, spec chaine-apport-holding) : prix de
+  // l'équipement HT ; la base de souscription du jeu (targetAmountCents)
+  // est l'APPORT du montage quand il est connu.
+  equipmentAmountCents    Int?
   appearAtStep            Int             @default(0)
   status                  DealStatus      @default(OPEN)
   // Chantier affaires (G1) : traçabilité de la copie — l'affaire du
@@ -453,7 +457,11 @@ model ReadyDeal {
   clientContributionCents Int?
   clubRaiseCents          Int?
   clubRaisePct            Float?
-  appearAtStep         Int         @default(0)
+  // FO-3 (D4/D5 actés) : prix de l'équipement HT du montage ; la
+  // base de souscription (targetAmountCents) est l'APPORT quand le
+  // BO pousse un montage SPV.
+  equipmentAmountCents    Int?
+  appearAtStep            Int             @default(0)
   status               ReadyStatus @default(NEW)
   // Script d'événements E1-E3 sérialisé (spec §6.3) : [{ anchorMonth,
   // type, label, transformation, transformationParam }].

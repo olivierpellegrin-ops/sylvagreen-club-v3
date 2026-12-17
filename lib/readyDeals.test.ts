@@ -191,6 +191,7 @@ describe("mapGamePushToReadyDeal (mappage push → stock)", () => {
       clientContributionCents: null,
       clubRaiseCents: null,
       clubRaisePct: null,
+      equipmentAmountCents: null,
       appearAtStep: 0,
       status: "NEW",
       eventScript: null,
@@ -225,6 +226,7 @@ describe("mapGamePushToReadyDeal (mappage push → stock)", () => {
     expect(data.contributionCents).toBeNull();
     expect(data.clientContributionCents).toBeNull();
     expect(data.clubRaiseCents).toBeNull();
+    expect(data.equipmentAmountCents).toBeNull();
     expect(data.clubRaisePct).toBeNull();
     expect(data.appearAtStep).toBe(0);
     expect(data.eventScript).toBeNull();
@@ -246,6 +248,11 @@ const PUSH_SPV = {
   clientContributionCents: 0,
   clubRaiseCents: 14704200,
   clubRaisePct: 30,
+  // FO-3 (D4/D5 actés) : prix de l'équipement HT ; le BO envoie
+  // targetAmountCents = APPORT du montage (l'acompte de simulation
+  // devient l'apport réel, les parts = 10 % de l'apport).
+  equipmentAmountCents: 48000000,
+  targetAmountCents: 14704200,
 };
 
 describe("gamePushSchema — montage SPV", () => {
@@ -259,6 +266,8 @@ describe("gamePushSchema — montage SPV", () => {
     expect(data.clientContributionCents).toBe(0);
     expect(data.clubRaiseCents).toBe(14704200);
     expect(data.clubRaisePct).toBe(30);
+    expect(data.equipmentAmountCents).toBe(48000000);
+    expect(data.targetAmountCents).toBe(14704200);
   });
 
   it("accepte un apport client et une collecte club à 0 (cas courant)", () => {
@@ -307,6 +316,7 @@ const DEAL_SOURCE: ImportSourceDeal = {
   clientContributionCents: null,
   clubRaiseCents: null,
   clubRaisePct: null,
+  equipmentAmountCents: null,
   events: [
     {
       anchorMonth: 24,
@@ -343,6 +353,7 @@ describe("dealToStockImport (mappage catalogue → stock, spec §3)", () => {
       clientContributionCents: null,
       clubRaiseCents: null,
       clubRaisePct: null,
+      equipmentAmountCents: null,
       appearAtStep: 0,
       eventScript: [
         {

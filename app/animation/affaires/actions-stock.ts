@@ -254,6 +254,7 @@ export async function simulateReadyDealAction(
         clientContributionCents: readyDeal.clientContributionCents,
         clubRaiseCents: readyDeal.clubRaiseCents,
         clubRaisePct: readyDeal.clubRaisePct,
+        equipmentAmountCents: readyDeal.equipmentAmountCents,
         appearAtStep: readyDeal.appearAtStep,
         status,
         // Traçabilité de la copie (spec §7) : quelle ReadyDeal, et
@@ -420,6 +421,7 @@ interface DuplicateCore {
   clientContributionCents: number | null;
   clubRaiseCents: number | null;
   clubRaisePct: number | null;
+  equipmentAmountCents: number | null;
   appearAtStep: number;
 }
 
@@ -461,6 +463,7 @@ async function loadReadyDuplicate(
       clientContributionCents: readyDeal.clientContributionCents,
       clubRaiseCents: readyDeal.clubRaiseCents,
       clubRaisePct: readyDeal.clubRaisePct,
+      equipmentAmountCents: readyDeal.equipmentAmountCents,
       appearAtStep: readyDeal.appearAtStep,
     },
     eventScript: parsedScript.success ? parsedScript.data : null,
@@ -502,6 +505,7 @@ async function loadDealDuplicate(
       clientContributionCents: mapped.clientContributionCents,
       clubRaiseCents: mapped.clubRaiseCents,
       clubRaisePct: mapped.clubRaisePct,
+      equipmentAmountCents: mapped.equipmentAmountCents,
       appearAtStep: mapped.appearAtStep,
     },
     eventScript: mapped.eventScript,
