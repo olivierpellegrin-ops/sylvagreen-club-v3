@@ -123,6 +123,21 @@ export async function setClubRegionAction(
   revalidatePath("/animation");
 }
 
+// URL de retour vers la vue Affaires avec le bandeau d'erreur
+// (?erreur=<code>, mapping dans la page, même pattern que la vue
+// Session). Retour recette 17/12 : simuler une affaire déjà
+// simulée dans le club levait une exception depuis un <form>,
+// d'où un Runtime Error Next.js en dev — une action serveur
+// appelée depuis un form ne doit JAMAIS throw pour un refus
+// utilisateur attendu, elle redirige avec le code d'erreur.
+function hrefErreur(
+  context: { club: string; region: string },
+  code: string
+): string {
+  const base = affairesHref(context);
+  return `${base}${base.includes("?") ? "&" : "?"}erreur=${code}`;
+}
+
 // Simulation dans un club (brique G2, spec §3.4/§4) : copie Deal
 // complète dans la session visée — carte d'identité, calibrage,
 // échéancier standard REGENERÉ par le moteur (source de vérité
@@ -142,18 +157,19 @@ export async function simulateReadyDealAction(
   formData: FormData
 ): Promise<void> {
   await requireAnimatorSessionId();
+  // Contexte figé une seule fois : redirections d'erreur comme de
+  // succès (club + filtre région préservés).
+  const context = formContext(formData);
 
   const readyDeal = await prisma.readyDeal.findUnique({
     where: { id: readyDealId },
   });
   // Garde R1 : une NOUVELLE n'est jamais simulable.
   if (!readyDeal) {
-    throw new Error("Affaire du stock introuvable.");
+    redirect(hrefErreur(context, "introuvable"));
   }
   if (!canSimulateReadyDeal(readyDeal.status)) {
-    throw new Error(
-      "Pas d'édition, pas de simulation : cette affaire est NOUVELLE, éditez-la et enregistrez-la d'abord."
-    );
+    redirect(hrefErreur(context, "nouvelle"));
   }
   // R2/R3 : PRÊTE = données minimales valides. Une affaire éditée les
   // porte forcément (l'édition pop-up G3 le garantit) ; on
@@ -164,9 +180,7 @@ export async function simulateReadyDealAction(
     readyDeal.durationMonths === null ||
     readyDeal.credibilityNote === null
   ) {
-    throw new Error(
-      "Données incomplètes : complétez le type, le montant, la durée et la note à l'édition avant de simuler."
-    );
+    redirect(hrefErreur(context, "incomplete"));
   }
 
   // Captures TYPÉES avant la closure : le rétrécissement TypeScript
@@ -185,7 +199,7 @@ export async function simulateReadyDealAction(
     durationMonths: dealDurationMonths,
   });
   if (schedule.length === 0) {
-    throw new Error("Calibrage invalide : l'échéancier standard est vide.");
+    redirect(hrefErreur(context, "calibrage"));
   }
 
   // Script d'événements sérialisé (spec §6.3) : revalidé au passage,
@@ -203,7 +217,7 @@ export async function simulateReadyDealAction(
       select: { id: true },
     });
     if (!clubSession) {
-      throw new Error("Club introuvable.");
+      redirect(hrefErreur(context, "club"));
     }
     // Une copie par club : déjà simulée ici = refus.
     const already = await tx.deal.findFirst({
@@ -211,7 +225,7 @@ export async function simulateReadyDealAction(
       select: { id: true },
     });
     if (already) {
-      throw new Error("Cette affaire est déjà simulée dans ce club.");
+      redirect(hrefErreur(context, "simulee"));
     }
     // Même règle que l'ancien éditeur (createDealAction) : une
     // affaire d'apparition au jalon courant est immédiatement
@@ -287,7 +301,7 @@ export async function simulateReadyDealAction(
   // Brique G3 : depuis la pop-up comme depuis une carte du stock,
   // la simulation referme l'écran sur la vue Affaires, contexte
   // (club + filtre région) préservé.
-  redirect(affairesHref(formContext(formData)));
+  redirect(affairesHref(context));
 }
 
 // Sauvegarde de la pop-up d'édition sur une affaire du STOCK

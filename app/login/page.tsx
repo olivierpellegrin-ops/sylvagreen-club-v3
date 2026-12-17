@@ -12,6 +12,11 @@ type FlowResponse = {
   message?: string;
 };
 
+type RegisterCheckResponse = {
+  status: "ok" | "name-exists" | "error";
+  message?: string;
+};
+
 // Brique C10 (spec clubs v3.1 §8-ter) : deux portes d'entrée sur le
 // même écran - le JOUEUR (code d'invitation de session à 6 chiffres,
 // flux historique inchangé) et l'ANIMATEUR (email + code animateur
@@ -42,6 +47,11 @@ export default function LoginPage() {
 
   const [needsRegistration, setNeedsRegistration] = useState(false);
   const [sessionName, setSessionName] = useState("");
+  // Garde anti-doublon (retour recette 17/12) : passe à true quand
+  // le contrôle préalable signale un joueur au même prénom/nom déjà
+  // inscrit dans la session. Le second clic confirme « je suis une
+  // autre personne » (homonyme réel).
+  const [confirmName, setConfirmName] = useState(false);
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -64,6 +74,7 @@ export default function LoginPage() {
       if (data.status === "register") {
         setSessionName(data.sessionName ?? "");
         setNeedsRegistration(true);
+        setConfirmName(false);
         return;
       }
 
@@ -132,6 +143,31 @@ export default function LoginPage() {
     }
     setPending(true);
     try {
+      // Garde anti-doublon (retour recette 17/12) : l'identité d'un
+      // joueur est son email. Avant de créer le compte, on vérifie
+      // qu'aucun joueur au même prénom/nom n'est déjà inscrit dans
+      // la session : une reconnexion avec un email différent (faute
+      // de frappe, remplissage automatique de la tablette) créait
+      // silencieusement une seconde fiche au même nom. Le joueur
+      // averti confirme « je suis une autre personne » (homonyme
+      // réel) en cliquant de nouveau sur le bouton.
+      if (!confirmName) {
+        const res = await fetch("/api/auth/register-check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code, email, firstName, lastName }),
+        });
+        const data: RegisterCheckResponse = await res
+          .json()
+          .catch(() => ({ status: "error" as const }));
+        if (data.status === "name-exists") {
+          setConfirmName(true);
+          setMessage(
+            "Un joueur à ce prénom et nom est déjà inscrit dans cette session. Si c'est vous : « ← Reprendre avec mon email habituel » et reconnectez-vous avec l'email de votre première connexion. Si vous êtes une autre personne : cliquez de nouveau sur le bouton pour confirmer votre inscription."
+          );
+          return;
+        }
+      }
       const result = await signIn("credentials", {
         mode: "register",
         code,
@@ -140,10 +176,15 @@ export default function LoginPage() {
         lastName,
         phone,
         consent,
+        confirmName: confirmName ? "true" : "false",
         redirect: false,
       });
       if (result?.error) {
-        setMessage("Inscription impossible. Vérifiez vos informations.");
+        setMessage(
+          confirmName
+            ? "Inscription impossible. Vérifiez vos informations."
+            : "Inscription impossible. Un joueur à ce prénom et nom existe peut-être déjà dans la session : si c'est vous, reprenez avec l'email de votre première connexion."
+        );
         return;
       }
       router.replace("/");
@@ -160,6 +201,7 @@ export default function LoginPage() {
     setCode("");
     setMessage("");
     setPending(false);
+    setConfirmName(false);
   }
 
   return (
@@ -343,8 +385,25 @@ export default function LoginPage() {
               type="submit"
               disabled={pending}
             >
-              {pending ? "Création du compte..." : "Créer mon compte et entrer"}
+              {pending
+                ? "Création du compte..."
+                : confirmName
+                  ? "Je suis une autre personne — confirmer"
+                  : "Créer mon compte et entrer"}
             </button>
+            {confirmName ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setNeedsRegistration(false);
+                  setConfirmName(false);
+                  setMessage("");
+                }}
+              >
+                ← Reprendre avec mon email habituel
+              </button>
+            ) : null}
           </form>
         )}
 

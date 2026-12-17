@@ -181,6 +181,43 @@ function readyDealToEditorInitial(
   };
 }
 
+// Bandeau des refus de simulation (retour recette 17/12) : mapping
+// des codes renvoyés par simulateReadyDealAction via ?erreur=<code>.
+// Même pattern inline que le bandeau de la vue Session (aucune
+// classe CSS dédiée à maintenir).
+const ERREURS_SIMULER: Record<string, string> = {
+  simulee:
+    "Cette affaire est déjà simulée dans ce club : une seule copie par club, elle figure dans le panneau « simulées » ci-dessous.",
+  nouvelle:
+    "Pas d'édition, pas de simulation : cette affaire est NOUVELLE, éditez-la et enregistrez-la d'abord.",
+  incomplete:
+    "Données incomplètes : complétez le type, le montant, la durée et la note à l'édition avant de simuler.",
+  calibrage:
+    "Calibrage invalide : l'échéancier standard ne peut pas être généré (montant, durée ou TRI à corriger à l'édition).",
+  introuvable: "Affaire du stock introuvable.",
+  club: "Club introuvable.",
+};
+
+function SimulerErreur({ code }: { code: string }) {
+  const message = ERREURS_SIMULER[code] ?? "La simulation a été refusée.";
+  return (
+    <p
+      style={{
+        margin: "0 0 16px",
+        padding: "10px 14px",
+        borderRadius: 10,
+        border: "1px solid #d9534f",
+        background: "#fdecea",
+        color: "#8a1f1f",
+        fontSize: 13.5,
+        fontWeight: 600,
+      }}
+    >
+      {message}
+    </p>
+  );
+}
+
 export default async function AffairesPage({
   searchParams,
 }: {
@@ -190,6 +227,7 @@ export default async function AffairesPage({
     edit?: string;
     sup?: string;
     statut?: string;
+    erreur?: string;
   }>;
 }) {
   const { animUser, sessionId } = await requireAnimationSession();
@@ -224,6 +262,13 @@ export default async function AffairesPage({
     }
   }
   const statutInvalide = params.statut === "invalide";
+  // Bandeau des refus de « Simuler dans ce club » (retour recette
+  // 17/12) : l'action serveur redirige avec ?erreur=<code> au lieu
+  // de lever une exception qui crashe la page.
+  const erreurSimuler =
+    typeof params.erreur === "string" && params.erreur !== ""
+      ? params.erreur
+      : null;
 
   // Paramètre de confirmation de suppression (retour Olivier
   // 06/12) : ?sup=deal:<id> (affaire simulée du club sélectionné)
@@ -339,6 +384,18 @@ export default async function AffairesPage({
   const stockReady = stockTotal - stockNew;
 
   const duration = clubSession.stepDurationMonths;
+
+  // Retour recette 17/12 : une même affaire du stock ne se simule
+  // pas deux fois dans le club sélectionné (une copie par club).
+  // Le bouton « Simuler dans ce club » de la carte ET de la pop-up
+  // passe en désactivé avec infobulle — le title vit sur le <span>
+  // enveloppant, Chrome/Edge n'en affiche pas sur un bouton
+  // disabled (leçon G5).
+  const simulatedReadyIds = new Set(
+    clubSession.deals
+      .map((deal) => deal.readyDealId)
+      .filter((id): id is string => id !== null)
+  );
 
   // ----- Lignes du panneau simulées (même logique que l'ancienne
   // vue : statuts, jauge, apparition S10r, prochain événement,
@@ -565,6 +622,16 @@ export default async function AffairesPage({
                     {disabledReopen("Réservé aux affaires simulées closes sous 100 %.")}
                     {isNew ? (
                       <span title="Éditez et enregistrez l'échéancier avant de simuler.">
+                        <button
+                          type="button"
+                          className="bo-btn small"
+                          disabled
+                        >
+                          Simuler dans ce club
+                        </button>
+                      </span>
+                    ) : simulatedReadyIds.has(modalReadyDeal.id) ? (
+                      <span title="Déjà simulée dans ce club (une copie par club) : elle figure dans le panneau « simulées » de la vue.">
                         <button
                           type="button"
                           className="bo-btn small"
@@ -975,6 +1042,10 @@ export default async function AffairesPage({
       <BoShell subtitle="Vue Affaires — stock & club">
         <BoTabs active="affaires" />
 
+        {erreurSimuler !== null ? (
+          <SimulerErreur code={erreurSimuler} />
+        ) : null}
+
         {/* Sélecteur de club (une session = un club) + bandeau de
             synthèse + import d'essai jetable (G1). */}
         <div className="clubbar">
@@ -1137,6 +1208,16 @@ export default async function AffairesPage({
                         </Link>
                         {isNew ? (
                           <span title="Garde R1 — pas d'édition, pas de simulation : éditez et enregistrez l'affaire avant de la simuler.">
+                            <button
+                              type="button"
+                              className="bo-btn small"
+                              disabled
+                            >
+                              Simuler dans ce club
+                            </button>
+                          </span>
+                        ) : simulatedReadyIds.has(deal.id) ? (
+                          <span title="Déjà simulée dans ce club (une copie par club) : elle figure dans le panneau « simulées » ci-dessous.">
                             <button
                               type="button"
                               className="bo-btn small"

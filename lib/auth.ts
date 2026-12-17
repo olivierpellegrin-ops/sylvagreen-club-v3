@@ -68,6 +68,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         lastName: {},
         phone: {},
         consent: {},
+        confirmName: {},
       },
       authorize: async (raw) => {
         const mode = raw?.mode === "register" ? "register" : "login";
@@ -96,8 +97,50 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           });
           if (!parsed.success) return null;
 
-          const taken = await prisma.user.findUnique({ where: { email } });
+          // Recherche insensible à la casse : l'email est
+          // normalisé en minuscules ici, mais une fiche ancienne
+          // peut rester avec des majuscules en base.
+          const taken = await prisma.user.findFirst({
+            where: { email: { equals: email, mode: "insensitive" } },
+          });
           if (taken) return null;
+
+          // Garde anti-doublon (retour recette 17/12) : l'identité
+          // d'un joueur est SON EMAIL (pas de mot de passe en mode
+          // simulation). Une reconnexion saisie avec un email
+          // différent (faute de frappe, remplissage automatique de
+          // la tablette) tombait dans l'inscription et créait une
+          // SECONDE fiche au même prénom/nom — deux lignes joueurs
+          // au back-office, enveloppe 200 000 € neuve comprise.
+          // Refus sauf confirmation explicite « je suis une autre
+          // personne » (homonyme réel) passée par le formulaire
+          // après avertissement (confirmName).
+          const homonyme = await prisma.user.findFirst({
+            where: {
+              firstName: {
+                equals: parsed.data.firstName,
+                mode: "insensitive",
+              },
+              lastName: {
+                equals: parsed.data.lastName,
+                mode: "insensitive",
+              },
+              memberships: { some: { sessionId: clubSession.id } },
+            },
+            select: { id: true },
+          });
+          if (homonyme !== null && raw?.confirmName !== "true") {
+            console.warn(
+              "[inscription] refus pour " +
+                email +
+                " : un joueur au même prénom/nom (" +
+                parsed.data.firstName +
+                " " +
+                parsed.data.lastName +
+                ") est déjà membre de la session — probable reconnexion avec un email différent."
+            );
+            return null;
+          }
 
           const user = await prisma.user.create({
             data: {
@@ -121,7 +164,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           };
         }
 
-        const user = await prisma.user.findUnique({ where: { email } });
+        // Reprise de session : lookup insensible à la casse (fiche
+        // ancienne à majuscules possible en base).
+        const user = await prisma.user.findFirst({
+          where: { email: { equals: email, mode: "insensitive" } },
+        });
         if (!user) return null;
 
         const membership = await prisma.membership.findUnique({

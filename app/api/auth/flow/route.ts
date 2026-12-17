@@ -53,7 +53,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const user = await prisma.user.findUnique({ where: { email } });
+  // Lookup insensible à la casse (retour recette 17/12) : une fiche
+  // ancienne peut rester avec des majuscules en base.
+  const user = await prisma.user.findFirst({
+    where: { email: { equals: email, mode: "insensitive" } },
+  });
   if (!user) {
     return NextResponse.json({
       status: "register",
