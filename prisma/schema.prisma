@@ -427,6 +427,19 @@ model ReadyDeal {
   targetAmountCents    Int?
   durationMonths       Int?
   targetIrr            Float?
+  // Montage SPV (économie réelle, barème Optim. acté 18/12, poussé par
+  // le BO Zoho) : coûts SPV, frais refacturés ×1,20, montant total
+  // financé, ratio d'apport, apport SPV dont l'apport CLIENT (premier
+  // investisseur du club : il compte DANS l'apport, arbitrage 17/12),
+  // collecte club (apport − apport client) et son % du financé.
+  spvCostCents            Int?
+  spvFeesCents            Int?
+  financedAmountCents     Int?
+  contributionRatioPct    Float?
+  contributionCents       Int?
+  clientContributionCents Int?
+  clubRaiseCents          Int?
+  clubRaisePct            Float?
   appearAtStep         Int         @default(0)
   status               ReadyStatus @default(NEW)
   // Script d'événements E1-E3 sérialisé (spec §6.3) : [{ anchorMonth,

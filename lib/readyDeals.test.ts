@@ -183,6 +183,14 @@ describe("mapGamePushToReadyDeal (mappage push → stock)", () => {
       targetAmountCents: 38500000,
       durationMonths: 60,
       targetIrr: null,
+      spvCostCents: null,
+      spvFeesCents: null,
+      financedAmountCents: null,
+      contributionRatioPct: null,
+      contributionCents: null,
+      clientContributionCents: null,
+      clubRaiseCents: null,
+      clubRaisePct: null,
       appearAtStep: 0,
       status: "NEW",
       eventScript: null,
@@ -210,9 +218,69 @@ describe("mapGamePushToReadyDeal (mappage push → stock)", () => {
     expect(data.targetAmountCents).toBeNull();
     expect(data.durationMonths).toBeNull();
     expect(data.targetIrr).toBeNull();
+    expect(data.spvCostCents).toBeNull();
+    expect(data.spvFeesCents).toBeNull();
+    expect(data.financedAmountCents).toBeNull();
+    expect(data.contributionRatioPct).toBeNull();
+    expect(data.contributionCents).toBeNull();
+    expect(data.clientContributionCents).toBeNull();
+    expect(data.clubRaiseCents).toBeNull();
+    expect(data.clubRaisePct).toBeNull();
     expect(data.appearAtStep).toBe(0);
     expect(data.eventScript).toBeNull();
     expect(data.status).toBe("NEW");
+  });
+});
+
+// Montage SPV (économie réelle, barème Optim. acté 18/12) : le BO Zoho
+// pousse coûts, frais refacturés, montant financé, ratio, apport dont
+// l'apport CLIENT (premier investisseur du club), collecte club.
+const PUSH_SPV = {
+  zohoDealId: "zoho-spv-1",
+  name: "BGI-001 — ligne granulés",
+  spvCostCents: 845000,
+  spvFeesCents: 1014000,
+  financedAmountCents: 49014000,
+  contributionRatioPct: 30,
+  contributionCents: 14704200,
+  clientContributionCents: 0,
+  clubRaiseCents: 14704200,
+  clubRaisePct: 30,
+};
+
+describe("gamePushSchema — montage SPV", () => {
+  it("accepte et transporte les 8 champs du montage SPV", () => {
+    const data = mapGamePushToReadyDeal(gamePushSchema.parse(PUSH_SPV));
+    expect(data.spvCostCents).toBe(845000);
+    expect(data.spvFeesCents).toBe(1014000);
+    expect(data.financedAmountCents).toBe(49014000);
+    expect(data.contributionRatioPct).toBe(30);
+    expect(data.contributionCents).toBe(14704200);
+    expect(data.clientContributionCents).toBe(0);
+    expect(data.clubRaiseCents).toBe(14704200);
+    expect(data.clubRaisePct).toBe(30);
+  });
+
+  it("accepte un apport client et une collecte club à 0 (cas courant)", () => {
+    const parsed = gamePushSchema.safeParse({
+      ...PUSH_SPV,
+      clientContributionCents: 0,
+      clubRaiseCents: 0,
+      clubRaisePct: 0,
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("refuse un montage SPV incohérent (valeurs négatives ou hors bornes)", () => {
+    expect(
+      gamePushSchema.safeParse({ ...PUSH_SPV, spvCostCents: -1 }).success
+    ).toBe(false);
+    expect(
+      gamePushSchema.safeParse({ ...PUSH_SPV, contributionRatioPct: 101 }).success
+    ).toBe(false);
+    expect(
+      gamePushSchema.safeParse({ ...PUSH_SPV, clubRaisePct: -0.5 }).success
+    ).toBe(false);
   });
 });
 

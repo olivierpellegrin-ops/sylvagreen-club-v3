@@ -83,6 +83,63 @@ export const gamePushSchema = z.object({
     .nullable()
     .optional(),
   targetIrr: z.coerce.number().min(0).max(60).nullable().optional(),
+  // Montage SPV (économie réelle, barème Optim. acté 18/12, poussé par
+  // le BO Zoho) : coûts SPV, frais de montage refacturés ×1,20, montant
+  // total financé, ratio d'apport, apport SPV dont l'apport CLIENT
+  // (arbitrage Olivier 17/12 : le client compte DANS l'apport, il est
+  // le premier investisseur du club, la collecte club diminue
+  // d'autant), collecte club et son pourcentage du financé. min(0)
+  // partout, jamais positive() : l'apport client et la collecte club
+  // sont légitimement 0.
+  spvCostCents: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(10_000_000_000)
+    .nullable()
+    .optional(),
+  spvFeesCents: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(10_000_000_000)
+    .nullable()
+    .optional(),
+  financedAmountCents: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(10_000_000_000)
+    .nullable()
+    .optional(),
+  contributionRatioPct: z.coerce
+    .number()
+    .min(0)
+    .max(100)
+    .nullable()
+    .optional(),
+  contributionCents: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(10_000_000_000)
+    .nullable()
+    .optional(),
+  clientContributionCents: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(10_000_000_000)
+    .nullable()
+    .optional(),
+  clubRaiseCents: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(10_000_000_000)
+    .nullable()
+    .optional(),
+  clubRaisePct: z.coerce.number().min(0).max(100).nullable().optional(),
   appearAtStep: z.coerce.number().int().min(0).max(4).optional(),
   eventScript: z.array(eventScriptItemSchema).max(5).nullable().optional(),
 });
@@ -109,6 +166,14 @@ export interface ReadyDealCreateData {
   targetAmountCents: number | null;
   durationMonths: number | null;
   targetIrr: number | null;
+  spvCostCents: number | null;
+  spvFeesCents: number | null;
+  financedAmountCents: number | null;
+  contributionRatioPct: number | null;
+  contributionCents: number | null;
+  clientContributionCents: number | null;
+  clubRaiseCents: number | null;
+  clubRaisePct: number | null;
   appearAtStep: number;
   status: "NEW";
   eventScript: EventScriptItem[] | null;
@@ -136,6 +201,14 @@ export function mapGamePushToReadyDeal(
     targetAmountCents: payload.targetAmountCents ?? null,
     durationMonths: payload.durationMonths ?? null,
     targetIrr: payload.targetIrr ?? null,
+    spvCostCents: payload.spvCostCents ?? null,
+    spvFeesCents: payload.spvFeesCents ?? null,
+    financedAmountCents: payload.financedAmountCents ?? null,
+    contributionRatioPct: payload.contributionRatioPct ?? null,
+    contributionCents: payload.contributionCents ?? null,
+    clientContributionCents: payload.clientContributionCents ?? null,
+    clubRaiseCents: payload.clubRaiseCents ?? null,
+    clubRaisePct: payload.clubRaisePct ?? null,
     appearAtStep: payload.appearAtStep ?? 0,
     status: "NEW",
     eventScript: payload.eventScript ?? null,
