@@ -243,6 +243,17 @@ export async function simulateReadyDealAction(
         partPerSubscriberCents: standardPartCents(targetAmountCents),
         expectedTriPercent,
         durationMonths: dealDurationMonths,
+        // Brique 3 « Économie réelle » (FO-2) : le montage SPV réel
+        // voyage avec la copie — nullable, l'affaire d'éditeur ou du
+        // seed n'en porte pas et la fiche masque la section.
+        spvCostCents: readyDeal.spvCostCents,
+        spvFeesCents: readyDeal.spvFeesCents,
+        financedAmountCents: readyDeal.financedAmountCents,
+        contributionRatioPct: readyDeal.contributionRatioPct,
+        contributionCents: readyDeal.contributionCents,
+        clientContributionCents: readyDeal.clientContributionCents,
+        clubRaiseCents: readyDeal.clubRaiseCents,
+        clubRaisePct: readyDeal.clubRaisePct,
         appearAtStep: readyDeal.appearAtStep,
         status,
         // Traçabilité de la copie (spec §7) : quelle ReadyDeal, et
@@ -399,6 +410,16 @@ interface DuplicateCore {
   targetAmountCents: number | null;
   durationMonths: number | null;
   targetIrr: number | null;
+  // Montage SPV réel (brique 3, FO-2) : la copie d'une affaire
+  // chiffrée porte son montage ; nullable (affaire d'éditeur/seed).
+  spvCostCents: number | null;
+  spvFeesCents: number | null;
+  financedAmountCents: number | null;
+  contributionRatioPct: number | null;
+  contributionCents: number | null;
+  clientContributionCents: number | null;
+  clubRaiseCents: number | null;
+  clubRaisePct: number | null;
   appearAtStep: number;
 }
 
@@ -432,6 +453,14 @@ async function loadReadyDuplicate(
       targetAmountCents: readyDeal.targetAmountCents,
       durationMonths: readyDeal.durationMonths,
       targetIrr: readyDeal.targetIrr,
+      spvCostCents: readyDeal.spvCostCents,
+      spvFeesCents: readyDeal.spvFeesCents,
+      financedAmountCents: readyDeal.financedAmountCents,
+      contributionRatioPct: readyDeal.contributionRatioPct,
+      contributionCents: readyDeal.contributionCents,
+      clientContributionCents: readyDeal.clientContributionCents,
+      clubRaiseCents: readyDeal.clubRaiseCents,
+      clubRaisePct: readyDeal.clubRaisePct,
       appearAtStep: readyDeal.appearAtStep,
     },
     eventScript: parsedScript.success ? parsedScript.data : null,
@@ -465,6 +494,14 @@ async function loadDealDuplicate(
       targetAmountCents: mapped.targetAmountCents,
       durationMonths: mapped.durationMonths,
       targetIrr: mapped.targetIrr,
+      spvCostCents: mapped.spvCostCents,
+      spvFeesCents: mapped.spvFeesCents,
+      financedAmountCents: mapped.financedAmountCents,
+      contributionRatioPct: mapped.contributionRatioPct,
+      contributionCents: mapped.contributionCents,
+      clientContributionCents: mapped.clientContributionCents,
+      clubRaiseCents: mapped.clubRaiseCents,
+      clubRaisePct: mapped.clubRaisePct,
       appearAtStep: mapped.appearAtStep,
     },
     eventScript: mapped.eventScript,

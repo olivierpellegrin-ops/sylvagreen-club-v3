@@ -299,6 +299,14 @@ const DEAL_SOURCE: ImportSourceDeal = {
   durationMonths: 84,
   expectedTriPercent: 11.8,
   appearAtStep: 0,
+  spvCostCents: null,
+  spvFeesCents: null,
+  financedAmountCents: null,
+  contributionRatioPct: null,
+  contributionCents: null,
+  clientContributionCents: null,
+  clubRaiseCents: null,
+  clubRaisePct: null,
   events: [
     {
       anchorMonth: 24,
@@ -327,6 +335,14 @@ describe("dealToStockImport (mappage catalogue → stock, spec §3)", () => {
       targetAmountCents: 9000000,
       durationMonths: 84,
       targetIrr: 11.8,
+      spvCostCents: null,
+      spvFeesCents: null,
+      financedAmountCents: null,
+      contributionRatioPct: null,
+      contributionCents: null,
+      clientContributionCents: null,
+      clubRaiseCents: null,
+      clubRaisePct: null,
       appearAtStep: 0,
       eventScript: [
         {
@@ -348,6 +364,28 @@ describe("dealToStockImport (mappage catalogue → stock, spec §3)", () => {
   it("ne porte jamais de zohoDealId (l'import d'essai ne vient pas de Zoho)", () => {
     const data = dealToStockImport(DEAL_SOURCE);
     expect(data.zohoDealId).toBeNull();
+  });
+
+  it("copie le montage SPV réel quand la source le porte (brique 3, FO-2)", () => {
+    const data = dealToStockImport({
+      ...DEAL_SOURCE,
+      spvCostCents: 845000,
+      spvFeesCents: 1014000,
+      financedAmountCents: 49014000,
+      contributionRatioPct: 30,
+      contributionCents: 14704200,
+      clientContributionCents: 0,
+      clubRaiseCents: 14704200,
+      clubRaisePct: 30,
+    });
+    expect(data.spvCostCents).toBe(845000);
+    expect(data.spvFeesCents).toBe(1014000);
+    expect(data.financedAmountCents).toBe(49014000);
+    expect(data.contributionRatioPct).toBe(30);
+    expect(data.contributionCents).toBe(14704200);
+    expect(data.clientContributionCents).toBe(0);
+    expect(data.clubRaiseCents).toBe(14704200);
+    expect(data.clubRaisePct).toBe(30);
   });
 });
 

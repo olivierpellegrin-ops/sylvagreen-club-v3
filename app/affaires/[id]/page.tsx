@@ -25,6 +25,11 @@ import PendingButton from "@/components/PendingButton";
 // au fil des étapes, les événements RÉVÉLÉS annotés en clair (les
 // aléas non révélés ne décalent rien à l'écran : maîtrise du
 // suspense). Brique S6 : prise et retrait de position.
+// Brique 3 « Économie réelle » : la section « Apport à souscrire »
+// du montage SPV réel n'apparaît que si l'affaire le porte (push
+// BO Zoho chiffré barème Optim.) ; l'apport du bénéficiaire compte
+// DANS l'apport (premier investisseur du club, arbitrage 17/12),
+// le club ne souscrit que le reste.
 
 const TYPE_LABELS: Record<string, { label: string; badgeClass: string }> = {
   CREDIT_BAIL: { label: "Crédit-bail", badgeClass: "b-cb" },
@@ -208,6 +213,23 @@ export default async function DealPage({
           Math.round((souscritCents / deal.targetAmountCents) * 100)
         )
       : 0;
+
+  // Brique 3 « Économie réelle » (FO-2 « Apport à souscrire ») : le
+  // montage SPV réel n'est affiché que si les champs ont voyagé
+  // jusqu'au Deal (affaires poussées par le BO Zoho et chiffrées
+  // barème Optim.) ; les affaires d'éditeur ou du seed n'ont pas
+  // de section. Toutes les valeurs sont figées en constantes pour
+  // satisfaire le rétrécissement TypeScript dans le JSX.
+  const spvMontantFinance = deal.financedAmountCents;
+  const spvApport = deal.contributionCents;
+  const spvCollecte = deal.clubRaiseCents;
+  const montageSpv =
+    spvMontantFinance !== null && spvApport !== null && spvCollecte !== null;
+  const spvPret = montageSpv ? spvMontantFinance - spvApport : null;
+  const spvApportClient = deal.clientContributionCents ?? 0;
+  const spvFrais = deal.spvFeesCents;
+  const spvRatioApport = deal.contributionRatioPct;
+  const spvCollectePct = deal.clubRaisePct;
 
   const type = TYPE_LABELS[deal.type] ?? {
     label: deal.type,
@@ -393,6 +415,46 @@ export default async function DealPage({
           </dl>
         </div>
       </div>
+
+      {montageSpv ? (
+        <div className="card">
+          <h3 className="card-t">
+            Le financement réel — apport à souscrire (montage SPV)
+          </h3>
+          <dl className="kv">
+            <dt>Montant à financer</dt>
+            <dd>
+              {euros(spvMontantFinance)}
+              {spvFrais !== null
+                ? ` dont ${euros(spvFrais)} de frais de montage refacturés`
+                : ""}
+            </dd>
+            <dt>
+              Apport du montage SPV
+              {spvRatioApport !== null ? ` (${percent(spvRatioApport)} du financé)` : ""}
+            </dt>
+            <dd>{euros(spvApport)}</dd>
+            {spvApportClient > 0 ? (
+              <>
+                <dt>dont apport du bénéficiaire</dt>
+                <dd>
+                  {euros(spvApportClient)} — le client est le premier
+                  investisseur du club
+                </dd>
+              </>
+            ) : null}
+            <dt>Apport à souscrire par le club</dt>
+            <dd>
+              <b>{euros(spvCollecte)}</b>
+              {spvCollectePct !== null
+                ? ` (${percent(spvCollectePct)} du financé)`
+                : ""}
+            </dd>
+            <dt>Financement bancaire du montage</dt>
+            <dd>{spvPret !== null ? euros(spvPret) : "—"}</dd>
+          </dl>
+        </div>
+      ) : null}
 
       <div className="card">
         <h3 className="card-t">

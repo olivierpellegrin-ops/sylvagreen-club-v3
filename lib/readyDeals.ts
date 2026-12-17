@@ -237,6 +237,16 @@ export interface ImportSourceDeal {
   durationMonths: number;
   expectedTriPercent: number;
   appearAtStep: number;
+  // Montage SPV réel (brique 3, FO-2) : copié vers le stock comme le
+  // reste du calibrage (typage structurel, nullable côté stock).
+  spvCostCents: number | null;
+  spvFeesCents: number | null;
+  financedAmountCents: number | null;
+  contributionRatioPct: number | null;
+  contributionCents: number | null;
+  clientContributionCents: number | null;
+  clubRaiseCents: number | null;
+  clubRaisePct: number | null;
   events: {
     anchorMonth: number;
     type: string;
@@ -263,6 +273,14 @@ export interface StockImportData {
   targetAmountCents: number | null;
   durationMonths: number | null;
   targetIrr: number | null;
+  spvCostCents: number | null;
+  spvFeesCents: number | null;
+  financedAmountCents: number | null;
+  contributionRatioPct: number | null;
+  contributionCents: number | null;
+  clientContributionCents: number | null;
+  clubRaiseCents: number | null;
+  clubRaisePct: number | null;
   appearAtStep: number;
   eventScript: EventScriptItem[] | null;
 }
@@ -285,6 +303,14 @@ export function dealToStockImport(deal: ImportSourceDeal): StockImportData {
     targetAmountCents: deal.targetAmountCents,
     durationMonths: deal.durationMonths,
     targetIrr: deal.expectedTriPercent,
+    spvCostCents: deal.spvCostCents,
+    spvFeesCents: deal.spvFeesCents,
+    financedAmountCents: deal.financedAmountCents,
+    contributionRatioPct: deal.contributionRatioPct,
+    contributionCents: deal.contributionCents,
+    clientContributionCents: deal.clientContributionCents,
+    clubRaiseCents: deal.clubRaiseCents,
+    clubRaisePct: deal.clubRaisePct,
     appearAtStep: deal.appearAtStep,
     eventScript:
       deal.events.length > 0

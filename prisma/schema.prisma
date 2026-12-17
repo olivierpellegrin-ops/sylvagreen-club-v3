@@ -259,6 +259,19 @@ model Deal {
   partPerSubscriberCents  Int
   expectedTriPercent      Float
   durationMonths          Int
+  // Montage SPV réel (brique 3 « Économie réelle », barème Optim.
+  // acté 18/12) : copiés depuis la ReadyDeal à la simulation. FO-2
+  // « Apport à souscrire » : l'apport CLIENT compte DANS l'apport
+  // (premier investisseur du club, arbitrage 17/12), l'apport à
+  // souscrire par le club = apport SPV − apport client.
+  spvCostCents            Int?
+  spvFeesCents            Int?
+  financedAmountCents     Int?
+  contributionRatioPct    Float?
+  contributionCents       Int?
+  clientContributionCents Int?
+  clubRaiseCents          Int?
+  clubRaisePct            Float?
   appearAtStep            Int             @default(0)
   status                  DealStatus      @default(OPEN)
   // Chantier affaires (G1) : traçabilité de la copie — l'affaire du
