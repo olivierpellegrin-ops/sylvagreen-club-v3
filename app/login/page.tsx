@@ -295,7 +295,7 @@ export default function LoginPage() {
                 name="code"
                 type="text"
                 inputMode="numeric"
-                autoComplete="one-time-code"
+                autoComplete="off"
                 maxLength={6}
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
@@ -309,7 +309,7 @@ export default function LoginPage() {
                 id="email"
                 name="email"
                 type="email"
-                autoComplete="email"
+                autoComplete="off"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="prenom.nom@email.fr"
@@ -327,8 +327,11 @@ export default function LoginPage() {
         ) : (
           <form onSubmit={handleRegister} noValidate suppressHydrationWarning>
             <p className="hero-sub">
-              Première connexion à la session {sessionName}. Quelques
-              informations pour les reportings de la session.
+              Première connexion à la session {sessionName} avec l&apos;email{" "}
+              <strong>{email}</strong>. Quelques informations pour les
+              reportings de la session. Ce n&apos;est pas votre email
+              habituel ? «&nbsp;← Modifier mon email ou le code&nbsp;»
+              ci-dessous.
             </p>
             <label className="field" htmlFor="firstName">
               Prénom
@@ -391,19 +394,24 @@ export default function LoginPage() {
                   ? "Je suis une autre personne — confirmer"
                   : "Créer mon compte et entrer"}
             </button>
-            {confirmName ? (
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  setNeedsRegistration(false);
-                  setConfirmName(false);
-                  setMessage("");
-                }}
-              >
-                ← Reprendre avec mon email habituel
-              </button>
-            ) : null}
+            {/* Retour recette 18/12 : le formulaire d'inscription doit
+                TOUJOURS avoir une sortie visible vers l'étape 1 (le
+                joueur doit pouvoir corriger un email erroné, source
+                première des comptes en double ; leçon UX S6c : chaque
+                écran porte sa propre sortie). */}
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setNeedsRegistration(false);
+                setConfirmName(false);
+                setMessage("");
+              }}
+            >
+              {confirmName
+                ? "← Reprendre avec mon email habituel"
+                : "← Modifier mon email ou le code"}
+            </button>
           </form>
         )}
 
