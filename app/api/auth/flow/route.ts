@@ -58,6 +58,46 @@ export async function POST(request: Request) {
   const user = await prisma.user.findFirst({
     where: { email: { equals: email, mode: "insensitive" } },
   });
+  // Un joueur DÉJÀ membre de la session passe toujours : son
+  // adhésion fait foi, la liste d'invités ne le concerne plus.
+  const dejaMembre =
+    user !== null
+      ? await prisma.membership.findFirst({
+          where: { userId: user.id, sessionId: clubSession.id },
+          select: { id: true },
+        })
+      : null;
+
+  // Sécurité « invités de session » (retour recette Olivier 18/12) :
+  // si l'animateur a établi la liste des emails autorisés, un email
+  // absent de la liste ne peut NI s'inscrire NI entrer — l'email de
+  // référence est celui déclaré au back-office, pas ce que le joueur
+  // tape. Liste vide = entrée libre (sessions de démo).
+  if (dejaMembre === null) {
+    const nbInvites = await prisma.playerInvite.count({
+      where: { sessionId: clubSession.id },
+    });
+    if (nbInvites > 0) {
+      const invite = await prisma.playerInvite.findFirst({
+        where: {
+          sessionId: clubSession.id,
+          email: { equals: email, mode: "insensitive" },
+        },
+        select: { id: true },
+      });
+      if (!invite) {
+        return NextResponse.json(
+          {
+            status: "error",
+            message:
+              "Cet email n'est pas autorisé pour cette session. Vérifiez votre email auprès de l'animateur du club.",
+          },
+          { status: 403 }
+        );
+      }
+    }
+  }
+
   if (!user) {
     return NextResponse.json({
       status: "register",

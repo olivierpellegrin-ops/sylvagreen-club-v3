@@ -105,6 +105,31 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           });
           if (taken) return null;
 
+          // Sécurité « invités de session » (retour recette 18/12) :
+          // l'endpoint flow refuse déjà, ici on ne fait confiance à
+          // personne — si la session a une liste d'invités, l'email
+          // DOIT y figurer pour créer un compte dedans.
+          const nbInvites = await prisma.playerInvite.count({
+            where: { sessionId: clubSession.id },
+          });
+          if (nbInvites > 0) {
+            const invite = await prisma.playerInvite.findFirst({
+              where: {
+                sessionId: clubSession.id,
+                email: { equals: email, mode: "insensitive" },
+              },
+              select: { id: true },
+            });
+            if (!invite) {
+              console.warn(
+                "[inscription] refus pour " +
+                  email +
+                  " : email absent de la liste des invités de la session."
+              );
+              return null;
+            }
+          }
+
           // Garde anti-doublon (retour recette 17/12) : l'identité
           // d'un joueur est SON EMAIL (pas de mot de passe en mode
           // simulation). Une reconnexion saisie avec un email
@@ -177,6 +202,31 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           },
         });
         if (!membership) {
+          // Sécurité « invités de session » (retour recette 18/12) :
+          // un compte CONNU qui n'est pas encore membre ne peut
+          // entrer que si la session l'a invité (liste vide = entrée
+          // libre, comportement historique). Un membre existant passe
+          // toujours (contrôlé AVANT, via la recherche ci-dessus).
+          const nbInvites = await prisma.playerInvite.count({
+            where: { sessionId: clubSession.id },
+          });
+          if (nbInvites > 0) {
+            const invite = await prisma.playerInvite.findFirst({
+              where: {
+                sessionId: clubSession.id,
+                email: { equals: email, mode: "insensitive" },
+              },
+              select: { id: true },
+            });
+            if (!invite) {
+              console.warn(
+                "[connexion] refus pour " +
+                  email +
+                  " : email absent de la liste des invités de la session."
+              );
+              return null;
+            }
+          }
           // Entrée dans une nouvelle session : l'enveloppe de départ
           // (200 000,00 €) est créditée par défaut à la création.
           await prisma.membership.create({

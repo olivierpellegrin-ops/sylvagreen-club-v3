@@ -22,6 +22,8 @@ import BoTabs from "@/components/animation/BoTabs";
 import AutoRefresh from "@/components/animation/AutoRefresh";
 import PlayerSheetButton from "@/components/animation/PlayerSheetButton";
 
+import { invitePlayerAction, removeInviteAction } from "./actions";
+
 // Vue « Joueurs » du backoffice animateur (maquette BO-11, spec
 // §4.3), disposition fidèle à la maquette : un joueur par ligne —
 // trésorerie, gains encaissés vs potentiels (mêmes métriques
@@ -47,7 +49,7 @@ interface Alerte {
 export default async function JoueursPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string | string[] }>;
+  searchParams: Promise<{ q?: string | string[]; erreur?: string }>;
 }) {
   const { animUser, sessionId } = await requireAnimationSession();
   if (!sessionId) {
@@ -56,6 +58,11 @@ export default async function JoueursPage({
   const params = await searchParams;
   const queryRaw = params.q;
   const query = (Array.isArray(queryRaw) ? queryRaw[0] : queryRaw ?? "").trim().toLowerCase();
+  // Bandeau des refus de la liste d'invités (email invalide).
+  const erreurInvite =
+    typeof params.erreur === "string" && params.erreur !== ""
+      ? params.erreur
+      : null;
 
   const clubSession = await prisma.clubSession.findUnique({
     where: { id: sessionId },
@@ -75,6 +82,21 @@ export default async function JoueursPage({
   if (!clubSession) {
     redirect("/login");
   }
+
+  // Brique « invités de session » (retour recette 18/12) : emails
+  // autorisés à rejoindre la session, déclarés par l'animateur. Un
+  // email absent de la liste ne peut ni s'inscrire ni entrer.
+  const invites = await prisma.playerInvite.findMany({
+    where: { sessionId },
+    orderBy: { invitedAt: "asc" },
+  });
+  // Statut « inscrit ✓ » : un membre de la session dont l'email
+  // correspond (insensible à la casse) à une invitation.
+  const emailsMembres = new Set(
+    clubSession.memberships.map((membership) =>
+      membership.user.email.trim().toLowerCase()
+    )
+  );
 
   const duration = clubSession.stepDurationMonths;
   const currentStepNumber =
@@ -286,6 +308,24 @@ export default async function JoueursPage({
       >
         <BoTabs active="joueurs" />
 
+        {erreurInvite !== null ? (
+          <p
+            style={{
+              margin: "0 0 16px",
+              padding: "10px 14px",
+              borderRadius: 10,
+              border: "1px solid #d9534f",
+              background: "#fdecea",
+              color: "#8a1f1f",
+              fontSize: 13.5,
+              fontWeight: 600,
+            }}
+          >
+            Email invalide : vérifiez l&apos;adresse saisie (ex.
+            prenom.nom@email.fr).
+          </p>
+        ) : null}
+
         {/* G5g (10/12) : recherche descendue entre les onglets et le
             tableau (retour Olivier : mal située en haut à droite dans
             le bandeau, hors de la section joueurs). */}
@@ -411,6 +451,98 @@ export default async function JoueursPage({
           Le nom d&apos;un joueur ou son bouton Portefeuille ouvrent la
           consultation de son portefeuille.
         </p>
+
+        {/* Brique « invités de session » (retour recette Olivier
+            18/12) : l'email de référence du joueur est celui déclaré
+            ICI par l'animateur. Liste vide = inscription libre ;
+            liste non vide = seuls ces emails peuvent rejoindre la
+            session, tout autre email est refusé dès l'écran de
+            connexion. */}
+        <div style={{ marginTop: 30 }}>
+          <h3>
+            Joueurs autorisés — liste d&apos;invitation de la session
+          </h3>
+          <form
+            action={invitePlayerAction}
+            className="bo-search bo-search-row"
+            style={{ flexWrap: "wrap", gap: 8, alignItems: "center" }}
+          >
+            <input
+              name="email"
+              type="email"
+              placeholder="email@exemple.fr"
+              required
+              style={{ flex: "1 1 240px" }}
+            />
+            <input
+              name="firstName"
+              type="text"
+              placeholder="Prénom (facultatif)"
+              style={{ flex: "0 1 150px" }}
+            />
+            <input
+              name="lastName"
+              type="text"
+              placeholder="Nom (facultatif)"
+              style={{ flex: "0 1 150px" }}
+            />
+            <button type="submit" className="bo-btn small">
+              Autoriser cet email
+            </button>
+          </form>
+          {invites.length === 0 ? (
+            <p className="muted small" style={{ margin: "10px 0 0" }}>
+              Liste vide : l&apos;inscription reste libre (tout email
+              inconnu peut créer un compte). Ajoutez les emails
+              autorisés pour verrouiller l&apos;entrée de la session : un
+              email absent de la liste sera refusé au login.
+            </p>
+          ) : (
+            <table className="fin-table bo-table" style={{ marginTop: 12 }}>
+              <thead>
+                <tr>
+                  <th>Email autorisé</th>
+                  <th>Joueur</th>
+                  <th>Statut</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {invites.map((invite) => {
+                  const inscrit = emailsMembres.has(
+                    invite.email.trim().toLowerCase()
+                  );
+                  return (
+                    <tr key={invite.id}>
+                      <td>{invite.email}</td>
+                      <td>
+                        {invite.firstName !== null || invite.lastName !== null
+                          ? `${invite.firstName ?? ""} ${invite.lastName ?? ""}`.trim()
+                          : null}
+                      </td>
+                      <td>
+                        {inscrit ? (
+                          <span className="st-open">inscrit ✓</span>
+                        ) : (
+                          <span className="muted">
+                            invité, pas encore connecté
+                          </span>
+                        )}
+                      </td>
+                      <td className="r">
+                        <form action={removeInviteAction.bind(null, invite.id)}>
+                          <button type="submit" className="bo-btn danger small">
+                            Retirer
+                          </button>
+                        </form>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
       </BoShell>
     </main>
   );

@@ -171,6 +171,35 @@ model ClubSession {
   memberships       Membership[]
   deals             Deal[]
   sessionSteps      SessionStep[]
+  invites           PlayerInvite[]
+}
+
+// Brique « invités de session » (retour recette Olivier 18/12) :
+// l'animateur déclare au back-office du jeu les emails AUTORISÉS à
+// rejoindre SA session. Tant que la liste est VIDE, l'inscription
+// reste libre (comportement historique, sessions de démo) ; dès
+// qu'elle contient un email, un email absent de la liste ne peut NI
+// s'inscrire NI entrer dans la session (garde double : /api/auth/flow
+// au premier écran de connexion, lib/auth.ts en dernière ligne de
+// défense). L'email de référence du joueur est donc CELUI CI, pas
+// ce que le joueur tape à l'écran. Complémentaire du futur
+// rattachement club (JoueurPotentiel/ClubMembre, C8) : ici la
+// recette et le mode actif peuvent verrouiller une session sans
+// attendre le tampon Zoho.
+model PlayerInvite {
+  id        String      @id @default(cuid())
+  session   ClubSession @relation(fields: [sessionId], references: [id])
+  sessionId String
+  // Email normalisé en minuscules à la saisie ; les contrôles côté
+  // login restent insensibles à la casse (fiches anciennes).
+  email     String
+  // Prénom/nom facultatifs : servent d'aide-mémoire à l'animateur
+  // et de rappel « qui est qui » dans la liste d'invitation.
+  firstName String?
+  lastName  String?
+  invitedAt DateTime    @default(now())
+
+  @@unique([sessionId, email])
 }
 
 // C8 (R-CLB-10, D-CLB7) : parcours KYC du joueur — avec le
