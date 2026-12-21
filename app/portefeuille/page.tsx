@@ -95,6 +95,9 @@ interface JournalGroup {
   monthMax: number;
   dealName: string;
   phase: string;
+  // Moteur SPV (v3.16.0) : affaire de crédit-bail chiffrée — le
+  // libellé distingue la marge canalisée du loyer brut equity.
+  spv: boolean;
   count: number;
   // Somme signée des flux du groupe (acomptes négatifs).
   amountCents: number;
