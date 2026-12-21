@@ -6,7 +6,11 @@ import { redirect } from "next/navigation";
 import { requireAnimatorSessionId } from "@/lib/animSession";
 import { bumpRevision } from "@/lib/realtime";
 import { prisma, withSessionLock } from "@/lib/db";
-import { buildStandardSchedule, standardPartCents } from "@/lib/engine/schedule";
+import {
+  buildSpvSchedule,
+  buildStandardSchedule,
+  standardPartCents,
+} from "@/lib/engine/schedule";
 import { affairesHref, formContext, parseDealForm } from "@/lib/dealForm";
 import { canForceCloseDeal, canReopenDeal, isDealEditable } from "@/lib/dealGuards";
 
@@ -77,6 +81,19 @@ export async function updateDealAction(
     );
   }
 
+  // Bug 5 (21/12, question « part club » d'Olivier) : un CRÉDIT-BAIL
+  // chiffré (moteur SPV V3, marge canalisée) doit garder son
+  // échéancier RÉEL à l'édition. La régénération seule ci-dessus
+  // reconstruisait le profil illustratif equity et détruisait
+  // silencieusement la marge canalisée (gains ~×15). Les loyers
+  // réels et la part club (clubMarginPct) vivent sur la fiche en
+  // base, le formulaire ne les porte pas : on relit l'affaire sous
+  // le verrou et on essaie buildSpvSchedule D'ABORD, exactement
+  // comme le chemin du stock (« Simuler dans ce club »). Repli
+  // illustratif si l'affaire n'est pas chiffrée ou si le calibrage
+  // est invalide.
+  let scheduleV3 = schedule;
+
   // Synchronisation (03/12) : l'affaire est relue sous le verrou, le
   // jalon ouvert aussi ; l'édition (statut, échéancier regénéré,
   // événements remplacés) se joue dans la même transaction — elle ne
@@ -112,6 +129,30 @@ export async function updateDealAction(
       throw new Error(
         "Seule une affaire sans souscription vivante peut être éditée : des joueurs y ont déjà pris position."
       );
+    }
+    // Moteur SPV (bug 5) : édition d'un crédit-bail chiffré — l'échéancier
+    // V3 « marge canalisée » est reconstruit depuis les loyers réels et la
+    // part club PORTÉS PAR LA FICHE (le formulaire n'édite pas ces champs,
+    // ils survivent à l'enregistrement). Repli implicite sur le profil
+    // illustratif calculé plus haut si le calibrage est incomplet.
+    if (input.type === "CREDIT_BAIL") {
+      const pretBancaireCents =
+        deal.financedAmountCents !== null
+          ? deal.financedAmountCents -
+            (deal.contributionCents ?? targetAmountCents)
+          : null;
+      const spv = buildSpvSchedule({
+        targetAmountCents,
+        loyerClientCents: deal.loyerClientCents,
+        loyerBanqueCents: deal.loyerBanqueCents,
+        vrClientCents: deal.vrCents,
+        clubMarginPct: deal.clubMarginPct,
+        pretBancaireCents,
+        durationMonths: input.durationMonths,
+      });
+      if (spv.length > 0) {
+        scheduleV3 = spv;
+      }
     }
     const openStep = await tx.sessionStep.findFirst({
       where: { sessionId, status: "OPEN" },
@@ -149,7 +190,7 @@ export async function updateDealAction(
     // tout peut être réécrit sans toucher à l'histoire.
     await tx.scheduleEntry.deleteMany({ where: { dealId: deal.id } });
     await tx.scheduleEntry.createMany({
-      data: schedule.map((entry) => ({ ...entry, dealId: deal.id })),
+      data: scheduleV3.map((entry) => ({ ...entry, dealId: deal.id })),
     });
     await tx.gameEvent.deleteMany({ where: { dealId: deal.id } });
     if (events.length > 0) {
@@ -315,6 +356,13 @@ export async function deleteDealAction(
         where: { readyDealId: sourceReadyDealId },
       });
       if (autresCopies === 0) {
+        // C1/C7 : les affectations ClubAffaire référencent la
+        // ReadyDeal par clé étrangère — elles partent avec l'affaire
+        // (sinon PostgreSQL refuse, contrainte ClubAffaire_affaireId_fkey,
+        // même bug que le retrait du stock 21/12).
+        await prisma.clubAffaire.deleteMany({
+          where: { affaireId: sourceReadyDealId },
+        });
         await prisma.readyDeal.deleteMany({
           where: { id: sourceReadyDealId },
         });
