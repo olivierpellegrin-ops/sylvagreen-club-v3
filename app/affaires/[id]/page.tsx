@@ -6,6 +6,7 @@ import { removePositionAction } from "@/app/player-actions";
 import { prisma } from "@/lib/db";
 import { euros, percent } from "@/lib/format";
 import { timelineSegments } from "@/lib/engine/projection";
+import { realIrrPercent } from "@/lib/engine/schedule";
 import { dealProjection, estComplete, panierCountOf, stepStartedAtOf, stepStatusOf } from "@/lib/orders";
 import {
   currentStepOf,
@@ -157,6 +158,13 @@ export default async function DealPage({
   const segments = timelineSegments(engineEntries, revealedEngineEvents);
   const baseSegments = timelineSegments(engineEntries, []);
 
+  // Moteur SPV (v3.16.0, arbitrage D3 du 21/12) : TRI ANNUEL RÉEL
+  // calculé par le moteur sur les flux de l'échéancier (marge nette
+  // mensuelle + restitution au closing), à la place du TRI « visé »
+  // déclaratif (5 % partout). Null si l'échéancier ne résout pas :
+  // repli sur le TRI visé.
+  const triReelPercent = realIrrPercent(engineEntries, deal.targetAmountCents);
+
   // Présent simulé : début de la fenêtre de l'étape courante (après le
   // dernier jalon, tout l'échéancier est réalisé).
   const nowMonth =
@@ -231,6 +239,21 @@ export default async function DealPage({
   const spvEquipement = deal.equipmentAmountCents;
   const spvRatioApport = deal.contributionRatioPct;
   const spvCollectePct = deal.clubRaisePct;
+
+  // Moteur SPV (v3.16.0, garde CRÉDIT-BAIL chiffré) : ventilation
+  // pédagogique du loyer réel — où va chaque euro du loyer du
+  // client (remboursement bancaire, marge SPV, part du club).
+  const ventilationLoyers =
+    deal.type === "CREDIT_BAIL" &&
+    deal.loyerClientCents !== null &&
+    deal.loyerBanqueCents !== null;
+  const loyerClient = deal.loyerClientCents;
+  const loyerBanque = deal.loyerBanqueCents;
+  const margeSpvMensuelle =
+    ventilationLoyers && loyerClient !== null && loyerBanque !== null
+      ? loyerClient - loyerBanque
+      : null;
+  const partClubPct = deal.clubMarginPct ?? 50;
 
   const type = TYPE_LABELS[deal.type] ?? {
     label: deal.type,
@@ -332,7 +355,10 @@ export default async function DealPage({
             ) : null}
           </div>
           <div className="s">
-            TRI visé {percent(deal.expectedTriPercent)} · risque{" "}
+            {triReelPercent !== null
+              ? `TRI réel ${triReelPercent.toFixed(1).replace(".", ",")} %/an (calculé sur l'échéancier) ·`
+              : `TRI visé ${percent(deal.expectedTriPercent)} ·`}{" "}
+            risque{" "}
             {deal.riskProfile} · durée {deal.durationMonths} mois ·
             souscription à {ratio} %
           </div>
@@ -461,6 +487,42 @@ export default async function DealPage({
             </dd>
             <dt>Financement bancaire du montage</dt>
             <dd>{spvPret !== null ? euros(spvPret) : "—"}</dd>
+          </dl>
+        </div>
+      ) : null}
+
+      {ventilationLoyers ? (
+        <div className="card">
+          <h3 className="card-t">
+            Où va le loyer du client — la marge SPV (modèle métier réel)
+          </h3>
+          <p className="muted" style={{ margin: "0 0 12px" }}>
+            Dans le montage réel, la banque finance la majorité de
+            l&apos;équipement : sur chaque loyer, l&apos;essentiel
+            rembourse la banque. Le club ne gagne que sa part de la
+            marge de taux, son apport lui est restitué à l&apos;option
+            de cession.
+          </p>
+          <dl className="kv">
+            <dt>Loyer mensuel du bénéficiaire</dt>
+            <dd>{euros(loyerClient ?? 0)}</dd>
+            <dt>dont remboursement du prêt bancaire</dt>
+            <dd>
+              {euros(loyerBanque ?? 0)}
+              {loyerClient !== null && loyerBanque !== null
+                ? ` (${Math.round((loyerBanque / loyerClient) * 100)} % du loyer)`
+                : ""}
+            </dd>
+            <dt>Marge mensuelle du montage SPV</dt>
+            <dd>{euros(margeSpvMensuelle ?? 0)}</dd>
+            <dt>
+              Part du club sur cette marge ({percent(partClubPct)})
+            </dt>
+            <dd>
+              <b>{euros(Math.round(((margeSpvMensuelle ?? 0) * partClubPct) / 100))}</b>{" "}
+              par mois, à l&apos;échelle de l&apos;affaire — votre
+              quote-part suit votre pourcentage de souscription.
+            </dd>
           </dl>
         </div>
       ) : null}

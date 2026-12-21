@@ -161,3 +161,219 @@ export function buildStandardSchedule(
   });
   return entries;
 }
+
+// =====================================================================
+// Moteur SPV v3.16.0 (lot 2 « contrat loyers ») : échéancier du modèle
+// métier RÉEL V3, dit « marge canalisée ». Le jeu historique était un
+// modèle EQUITY (le club finance 100 % du prix et encaisse le loyer
+// brut : facteur ~15 sur les gains). Dans le montage réel 30/70, la
+// BANQUE finance 70 % de l'équipement, le club apporte 30 % et le
+// SPV ne gagne que la MARGE DE TAUX entre le loyer client et le loyer
+// bancaire — c'est elle, et elle seule, qui revient au club. Les loyers
+// réels viennent du chiffrage CRM (poussés par le BO v0.16.0, lot 1) :
+// le moteur ne recalcule RIEN, il CANALISE.
+// =====================================================================
+
+// Entrée du générateur V3 : apports et loyers à l'ÉCHELLE DE L'AFFAIRE
+// (la quote-part de chaque joueur suit mécaniquement dans
+// positionFlows, entrée × part / targetAmountCents).
+export interface SpvScheduleInput {
+  // Apport du montage = base de souscription du club (30 % du financé
+  // en 30/70 ; l'apport du bénéficiaire compte dedans, arbitrage 17/12).
+  targetAmountCents: number;
+  // Loyer mensuel CLIENT du chiffrage (champ CRM Loyer_mensuel_propos),
+  // loyer mensuel BANCAIRE (calculé par le BO par annuité sur le prêt
+  // = financé − apport) et valeur résiduelle CLIENT (option d'achat).
+  // Null sur une affaire non chiffrée : le générateur refuse.
+  loyerClientCents: number | null;
+  loyerBanqueCents: number | null;
+  vrClientCents: number | null;
+  // Part de la marge SPV revenant au CLUB (clubMarginPct) : défaut 50,
+  // partage 50/50 Lesbats, la holding prend le complément.
+  clubMarginPct: number | null;
+  // Prêt bancaire du montage (financé − apport) : sert à la VR BANCAIRE
+  // du closing, estimée au barème SylvaGreen « VR = 1 % du prêt ».
+  // Null si le chiffrage ne porte pas le financé : le closing restitue
+  // alors l'apport sans surplus.
+  pretBancaireCents: number | null;
+  // Durée totale en mois (dernière échéance et restitution).
+  durationMonths: number;
+}
+
+// VR BANCAIRE au barème SylvaGreen : 1 % du prêt (même barème que le
+// chiffrage CRM, ex. LES-001 VR 1 % côté client et côté banque).
+const SPV_VR_BANQUE_PART = 0.01;
+
+export function buildSpvSchedule(input: SpvScheduleInput): EngineEntry[] {
+  const {
+    targetAmountCents,
+    loyerClientCents,
+    loyerBanqueCents,
+    vrClientCents,
+    clubMarginPct,
+    pretBancaireCents,
+    durationMonths,
+  } = input;
+
+  // Gardes : sans loyers réels ou sur un calibrage absurde, PAS
+  // d'échéancier V3 — l'appelant replie sur le profil illustratif.
+  if (
+    !Number.isFinite(targetAmountCents) ||
+    targetAmountCents <= 0 ||
+    !Number.isFinite(durationMonths) ||
+    durationMonths < 12 ||
+    loyerClientCents === null ||
+    loyerBanqueCents === null ||
+    loyerClientCents <= 0 ||
+    loyerBanqueCents <= 0 ||
+    loyerBanqueCents > loyerClientCents
+  ) {
+    return [];
+  }
+
+  // Part du club sur la marge : défaut 50 (partage 50/50 Lesbats).
+  const clubPct =
+    clubMarginPct !== null && Number.isFinite(clubMarginPct)
+      ? Math.min(100, Math.max(0, clubMarginPct))
+      : 50;
+
+  // MARGE MENSUELLE NETTE DU CLUB (convention « marge canalisée ») :
+  // (loyerClient − loyerBanque) − apport/durée, puis part club. La
+  // restitution progressive de l'apport est DANS la formule : le
+  // client rembourse 100 % du financé (la banque n'en voit que 70 %),
+  // l'apport du SPV se reconstitue au fil des loyers — le club ne
+  // touche donc chaque mois que SA part de marge nette. Son capital
+  // lui est restitué EN ENTIER au closing (phase VR ci-dessous).
+  const margeNetteClubCents = Math.round(
+    ((loyerClientCents - loyerBanqueCents - targetAmountCents / durationMonths) *
+      clubPct) /
+      100
+  );
+  // Une marge nette négative ou nulle (marge de taux insuffisante pour
+  // amortir l'apport sur la durée) : pas d'échéancier V3, repli.
+  if (margeNetteClubCents <= 0) {
+    return [];
+  }
+
+  const entries: EngineEntry[] = [];
+
+  // M0 : souscription de l'apport (convention moteur « ACOMPTE = flux
+  // de souscription du joueur », acompte UNIQUE du V3).
+  entries.push({
+    monthIndex: 0,
+    phase: "ACOMPTE",
+    label: "Apport du montage SPV (souscription)",
+    amountCents: targetAmountCents,
+  });
+
+  // M1 → M(durée) : marge SPV mensuelle du club, CONSTANTE (l'échéancier
+  // réel du chiffrage est une annuité : la marge nette est plate).
+  for (let month = 1; month <= durationMonths; month++) {
+    entries.push({
+      monthIndex: month,
+      phase: "LOYER",
+      label: "Marge SPV (part du club)",
+      amountCents: margeNetteClubCents,
+    });
+  }
+
+  // Closing à M(durée) : restitution de l'APPORT en entier (le capital
+  // du club) + la part club du surplus d'option (VR client − VR
+  // banque au barème 1 % du prêt). La règle v6 des gains (netting au
+  // premier closing) isole automatiquement ce qui est du gain : les
+  // marges mensuelles échues comptent en entier, le closing ne laisse
+  // passer que le SURPLUS sur la souscription.
+  const vrBanqueCents =
+    pretBancaireCents !== null && pretBancaireCents > 0
+      ? Math.round(pretBancaireCents * SPV_VR_BANQUE_PART)
+      : 0;
+  const surplusOptionCents =
+    vrClientCents !== null && vrClientCents > vrBanqueCents
+      ? Math.round(((vrClientCents - vrBanqueCents) * clubPct) / 100)
+      : 0;
+  entries.push({
+    monthIndex: durationMonths,
+    phase: "VR",
+    label: "Restitution de l'apport + option de cession",
+    amountCents: targetAmountCents + surplusOptionCents,
+  });
+
+  return entries;
+}
+
+// TRI ANNUEL RÉEL (v3.16.0, arbitrage D3 du 21/12) : calculé sur les
+// flux RÉELS de l'échéancier (à l'échelle affaire — le TRI d'un
+// montage linéaire est indépendant de la quote du joueur), au lieu du
+// TRI « visé » déclaratif calé à 5 % partout par le BO. Flux :
+// ACOMPTE = décaissement au monthIndex, toutes les autres phases =
+// encaissements, actualisés au mois de l'échéance. Null quand aucun
+// taux ne résout l'équation (affaire sans échéancier ou perdante
+// sans solution dans la fenêtre de recherche).
+export function realIrrPercent(
+  entries: readonly EngineEntry[],
+  targetAmountCents: number
+): number | null {
+  if (!Number.isFinite(targetAmountCents) || targetAmountCents <= 0) {
+    return null;
+  }
+  const flows = entries
+    .filter(
+      (entry) =>
+        Number.isFinite(entry.monthIndex) &&
+        entry.monthIndex >= 0 &&
+        Number.isFinite(entry.amountCents)
+    )
+    .map((entry) => ({
+      month: entry.monthIndex,
+      amount:
+        entry.phase === "ACOMPTE"
+          ? -Math.abs(entry.amountCents)
+          : Math.abs(entry.amountCents),
+    }));
+  if (flows.length < 2) {
+    return null;
+  }
+
+  // VAN au taux mensuel r : Σ flux / (1 + r)^mois. Elle est
+  // décroissante en r dès que le total encaissé dépasse la mise.
+  const npv = (r: number): number => {
+    let total = 0;
+    for (const flow of flows) {
+      total += flow.amount / Math.pow(1 + r, flow.month);
+    }
+    return total;
+  };
+
+  // Fenêtre de recherche : de −50 % à +50 % par mois, largement
+  // au-delà de tout montage réel ; bissection 200 itérations.
+  let low = -0.5;
+  let high = 0.5;
+  let npvLow = npv(low);
+  let npvHigh = npv(high);
+  // Pas de changement de signe : pas de TRI résoluble.
+  if (npvLow * npvHigh > 0) {
+    return null;
+  }
+  for (let i = 0; i < 200; i++) {
+    const mid = (low + high) / 2;
+    const npvMid = npv(mid);
+    if (npvMid === 0) {
+      low = mid;
+      high = mid;
+      break;
+    }
+    if (npvLow * npvMid < 0) {
+      high = mid;
+      npvHigh = npvMid;
+    } else {
+      low = mid;
+      npvLow = npvMid;
+    }
+  }
+  const monthly = (low + high) / 2;
+  if (!Number.isFinite(monthly) || monthly <= -1) {
+    return null;
+  }
+  // Annualisation composée, en pourcentage annuel.
+  return (Math.pow(1 + monthly, 12) - 1) * 100;
+}

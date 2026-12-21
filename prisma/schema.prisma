@@ -305,6 +305,19 @@ model Deal {
   // l'équipement HT ; la base de souscription du jeu (targetAmountCents)
   // est l'APPORT du montage quand il est connu.
   equipmentAmountCents    Int?
+  // Moteur SPV v3.16.0 (lot 2 « contrat loyers ») : loyers RÉELS du
+  // chiffrage poussés par le BO Zoho (lot 1) — loyer mensuel CLIENT
+  // factuel (champ CRM Loyer_mensuel_propos), loyer mensuel BANCAIRE
+  // calculé à la synchro par annuité sur le prêt = financé − apport,
+  // valeur résiduelle CLIENT (option d'achat) et part de la marge SPV
+  // revenant au CLUB (clubMarginPct, override par affaire côté BO,
+  // null = 50 au transport : partage 50/50 Lesbats). Un crédit-bail
+  // qui les porte génère son échéancier V3 par buildSpvSchedule
+  // (marge canalisée) ; sinon repli sur le profil illustratif.
+  loyerClientCents        Int?
+  loyerBanqueCents        Int?
+  vrCents                 Int?
+  clubMarginPct           Float?
   appearAtStep            Int             @default(0)
   status                  DealStatus      @default(OPEN)
   // Chantier affaires (G1) : traçabilité de la copie — l'affaire du
@@ -490,6 +503,15 @@ model ReadyDeal {
   // base de souscription (targetAmountCents) est l'APPORT quand le
   // BO pousse un montage SPV.
   equipmentAmountCents    Int?
+  // Moteur SPV v3.16.0 (lot 2 « contrat loyers ») : loyers réels du
+  // chiffrage transportés par le payload BO (loyer client, loyer
+  // bancaire par annuité, VR client, part club de la marge — null =
+  // 50). Copiés vers la Deal à la simulation ; buildSpvSchedule en
+  // dérive l'échéancier V3 « marge canalisée ».
+  loyerClientCents        Int?
+  loyerBanqueCents        Int?
+  vrCents                 Int?
+  clubMarginPct           Float?
   appearAtStep            Int             @default(0)
   status               ReadyStatus @default(NEW)
   // Script d'événements E1-E3 sérialisé (spec §6.3) : [{ anchorMonth,

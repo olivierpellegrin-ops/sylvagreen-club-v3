@@ -5,10 +5,14 @@
 // - trois affaires de démonstration avec échéanciers et événements
 // Idempotent : relancer npm run db:seed ne duplique rien.
 //
-// NB : les chiffres des affaires de démonstration sont illustratifs,
-// choisis pour être lisibles. Le calibrage exact du modèle Lesbats
-// (acomptes, avancement, loyers, VR) et les tests d'équivalence
-// arrivent avec le moteur (brique M1).
+// NB : depuis la v3.16.0 (moteur SPV, lot 2 « contrat loyers »), les
+// affaires de démonstration CRÉDIT-BAIL sont au modèle métier RÉEL V3
+// « marge canalisée » : la banque finance 70 % de l'équipement, le
+// club apporte 30 % et ne gagne que sa part (50 %) de la marge de
+// taux entre le loyer client et le loyer bancaire ; son apport lui
+// est restitué à l'option de cession. Les affaires CAPITAL restent
+// au modèle levée/sortie. Les chiffres restent illustratifs et
+// lisibles, mais aux ORDRES DE GRANDEUR du réel (TRI ~2,8 %/an).
 
 import { PrismaClient } from "@prisma/client";
 
@@ -17,42 +21,52 @@ const prisma = new PrismaClient();
 const CODE = "123456";
 const ANIMATOR_EMAIL = "animateur.demo@sylvagreen.club";
 
-// Acomptes de fabrication : 30/20/20/20/10 % (spec §5.1).
-function acomptes(totalCents) {
-  const parts = [0.3, 0.2, 0.2, 0.2, 0.1];
-  return parts.map((part, index) => ({
-    monthIndex: index,
-    phase: "ACOMPTE",
-    label: "Acompte de fabrication (" + Math.round(part * 100) + " %)",
-    amountCents: Math.round(totalCents * part),
-  }));
-}
-
-// Échéancier de crédit-bail : 5 acomptes, 5 loyers d'avancement,
-// 60 loyers pleins, option de cession (VR ≈ 1 % de la mise).
-function creditBailSchedule(acompteCents, avancementCents, loyerCents, vrCents) {
-  const entries = acomptes(acompteCents);
-  for (let month = 5; month < 10; month++) {
+// Échéancier V3 « marge canalisée » — MIROIR JS de buildSpvSchedule
+// (lib/engine/schedule.ts, qui fait foi et est testé par
+// schedule.test.ts) : le seed ne peut pas importer le module TS.
+// Apport unique M0, marge nette mensuelle du club M1 → M(durée),
+// closing = apport restitué + part club du surplus d'option (VR
+// banque au barème 1 % du prêt).
+function spvSchedule(
+  acompteCents,
+  loyerClientCents,
+  loyerBanqueCents,
+  vrClientCents,
+  clubPct,
+  pretCents,
+  duree
+) {
+  const margeNetteClubCents = Math.round(
+    ((loyerClientCents - loyerBanqueCents - acompteCents / duree) * clubPct) / 100
+  );
+  if (margeNetteClubCents <= 0) {
+    throw new Error("Seed démo : marge nette club négative, calibrage à revoir.");
+  }
+  const entries = [
+    {
+      monthIndex: 0,
+      phase: "ACOMPTE",
+      label: "Apport du montage SPV (souscription)",
+      amountCents: acompteCents,
+    },
+  ];
+  for (let month = 1; month <= duree; month++) {
     entries.push({
       monthIndex: month,
-      phase: "AVANCEMENT",
-      label: "Loyer d'avancement sur encours débloqué",
-      amountCents: avancementCents,
-    });
-  }
-  for (let index = 0; index < 60; index++) {
-    entries.push({
-      monthIndex: 10 + index,
       phase: "LOYER",
-      label: "Loyer plein",
-      amountCents: loyerCents,
+      label: "Marge SPV (part du club)",
+      amountCents: margeNetteClubCents,
     });
   }
+  const vrBanqueCents = Math.round(pretCents * 0.01);
+  const surplusOptionCents = Math.round(
+    ((vrClientCents - vrBanqueCents) * clubPct) / 100
+  );
   entries.push({
-    monthIndex: 70,
+    monthIndex: duree,
     phase: "VR",
-    label: "Option de cession (VR ≈ 1 % de la mise)",
-    amountCents: vrCents,
+    label: "Restitution de l'apport + option de cession",
+    amountCents: acompteCents + surplusOptionCents,
   });
   return entries;
 }
@@ -159,7 +173,12 @@ async function main() {
   }
   console.log("Jalons T0 à T4 prêts.");
 
-  // Affaire 1 : crédit-bail coup de cœur (présente dès T0)
+  // Affaire 1 : crédit-bail coup de cœur (présente dès T0), MODÈLE
+  // MÉTIER RÉEL V3 : équipement 240 000 € HT financé à 100 %, apport
+  // du club 72 000 € (30 %), prêt bancaire 168 000 € (70 %) à 3,5 %,
+  // loyer client 5,5 % (4 584,28 €/mois, loyer bancaire 3 056,21 €),
+  // VR 1 %, part club 50 (50/50). Marge nette club : 164,04 €/mois,
+  // TRI réel ~2,8 %/an — le réalisme du pilote Lesbats, en lisible.
   await upsertDeal(
     clubSession.id,
     {
@@ -175,12 +194,28 @@ async function main() {
       riskProfile: "A",
       targetAmountCents: 7200000,
       partPerSubscriberCents: 720000,
-      expectedTriPercent: 11.8,
-      durationMonths: 70,
+      // Calibrage V3 : le TRI AFFICHÉ est le TRI réel calculé par le
+      // moteur sur l'échéancier (~2,8 %/an) ; le visé ne sert que de
+      // repli, on le cale donc sur l'ordre de grandeur réel.
+      expectedTriPercent: 3,
+      durationMonths: 60,
+      // Montage SPV (moteur v3.16.0) : financé, apport 30 %, loyers
+      // réels du chiffrage, VR 1 %, part club 50.
+      financedAmountCents: 24000000,
+      contributionRatioPct: 30,
+      contributionCents: 7200000,
+      clientContributionCents: 0,
+      clubRaiseCents: 7200000,
+      clubRaisePct: 30,
+      equipmentAmountCents: 24000000,
+      loyerClientCents: 458428,
+      loyerBanqueCents: 305621,
+      vrCents: 240000,
+      clubMarginPct: 50,
       appearAtStep: 0,
       status: "OPEN",
     },
-    creditBailSchedule(7200000, 100000, 265700, 144000),
+    spvSchedule(7200000, 458428, 305621, 240000, 50, 16800000, 60),
     [
       {
         anchorMonth: 8,
@@ -242,7 +277,11 @@ async function main() {
     ]
   );
 
-  // Affaire 3 : crédit-bail programmé à T1 (calendrier d'apparition)
+  // Affaire 3 : crédit-bail programmé à T1 (calendrier d'apparition),
+  // MODÈLE MÉTIER RÉEL V3 : équipement 200 000 € HT, apport 60 000 €
+  // (30 %), prêt 140 000 € (70 %) à 3,5 %, loyer client 5,5 %
+  // (3 820,23 €/mois, loyer bancaire 2 546,84 €), VR 1 %, part club
+  // 50. Marge nette club : 136,70 €/mois, TRI réel ~2,7 %/an.
   await upsertDeal(
     clubSession.id,
     {
@@ -258,12 +297,23 @@ async function main() {
       riskProfile: "B",
       targetAmountCents: 6000000,
       partPerSubscriberCents: 600000,
-      expectedTriPercent: 11.5,
-      durationMonths: 70,
+      expectedTriPercent: 3,
+      durationMonths: 60,
+      financedAmountCents: 20000000,
+      contributionRatioPct: 30,
+      contributionCents: 6000000,
+      clientContributionCents: 0,
+      clubRaiseCents: 6000000,
+      clubRaisePct: 30,
+      equipmentAmountCents: 20000000,
+      loyerClientCents: 382023,
+      loyerBanqueCents: 254684,
+      vrCents: 200000,
+      clubMarginPct: 50,
       appearAtStep: 1,
       status: "PROGRAMMED",
     },
-    creditBailSchedule(6000000, 90000, 221400, 120000),
+    spvSchedule(6000000, 382023, 254684, 200000, 50, 14000000, 60),
     []
   );
 

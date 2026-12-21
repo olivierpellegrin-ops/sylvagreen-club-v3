@@ -24,6 +24,7 @@ SylvaGreen Capital). Ce dépôt démarre par le mode simulation.
 | C7 | Préparation du mode actif (spec clubs v3.1 §8bis) : flag `federee` sur les affectations d'affaires, tampon `AnimateurPotentiel` (R-CLB-11, un seul animateur par club) et base de souscriptions unique `Souscription` (R-CLB-9, affaires fédérées multi-clubs) ; les écrans ADM-1/ADM-2 vivent dans le back-office Zoho | en place |
 | C8 | Vitrine régionale du club (CLB-V, page `/vitrine` : carte de la région depuis le dataset des départements, clubs de la région, affaires fédérées en cours de souscription) + parcours KYC du joueur (R-CLB-10 : IBAN de simulation, 6e critère d'apprentissage du mode actif) | en place |
 | C10 | BO animateur « Mon club » (ANIM-1, page `/mon-club` : affaires affectées et retrait réversible R-CLB-4, catalogue éligible LOCALE/VOISINAGE R-CLB-15, blocage de membres motivé et tracé R-CLB-14, sessions et code d'activation en lecture, filtrage serveur par club) + codes d'activation de club (R-CLB-12 : `Club.activationCode` unique, traçabilité `ClubActivationUsage` de chaque tentative) + éligibilité d'activation côté joueur (R-CLB-13 : club de son département → membre principal, invitation → confirmation, tout autre code refusé) + entrée BO animateur par email et code animateur personnel (`AnimateurPotentiel.codeAnimateur`) | en place |
+| M-SPV | Moteur du modèle métier RÉEL V3 « marge canalisée » (v3.16.0) : loyers réels du chiffrage transportés par le BO Zoho (loyer client, loyer bancaire, VR, part club), échéancier V3 des crédits-bails chiffrés (apport unique, marge SPV mensuelle, restitution au closing), TRI annuel réel calculé sur les flux, ventilation FO-2 et journal pédagogiques | en place |
 
 La spécification détaillée et les maquettes sont conservées hors dépôt.
 
@@ -54,6 +55,35 @@ La spécification détaillée et les maquettes sont conservées hors dépôt.
 > région entière mais le département du club + ses limitrophes
 > (`voisinsDe`, zone « voisinage » R-CLB-1), zoomés par un viewBox
 > calé sur eux, noms des départements posés dessus. Aucune migration.
+>
+> MOTEUR SPV — LOT 2 « MOTEUR V3 » FAIT (21/12, v3.16.0) : passage du
+> modèle equity (le club finance 100 % du prix et encaisse le loyer
+> brut : gains gonflés d'un facteur ~15) au MODÈLE MÉTIER RÉEL V3
+> « marge canalisée » : dans le montage SPV 30/70, la banque finance
+> 70 % de l'équipement et le club ne gagne que sa part (défaut 50 %,
+> partage 50/50 Lesbats, `clubMarginPct` override par affaire côté BO)
+> de la marge de taux entre le loyer client et le loyer bancaire.
+> Quatre colonnes `loyerClientCents` / `loyerBanqueCents` / `vrCents` /
+> `clubMarginPct` sur `Deal` ET `ReadyDeal` (transportées par le push
+> BO v0.16.0 et le recalage) ; contrat d'entrée étendu ; `Simuler`
+> génère l'échéancier V3 d'un crédit-bail chiffré par `buildSpvSchedule`
+> (apport unique M0, marge nette mensuelle M1→M(durée) =
+> (loyerClient − loyerBanque − apport/durée) × part club, closing =
+> apport restitué + part club du surplus d'option, VR banque au barème
+> 1 % du prêt) ; TRI ANNUEL RÉEL calculé sur les flux (fiche FO-2, à la
+> place du TRI visé déclaratif) ; ventilation pédagogique « Où va le
+> loyer du client » sur la fiche (garde crédit-bail chiffré) ; journal
+> du portefeuille « Marge SPV » / « Restitution de l'apport + option
+> de cession » ; seed démo recalé V3 (Lesbats écorceur et Séchoir
+> DUPUY : marge nette club 164,04 € et 136,70 €/mois, TRI réel
+> ~2,8 %/an). La règle v6 des gains est INTACTE : le netting au
+> premier closing isole automatiquement le surplus, les marges échues
+> comptent en gain entier. ⚠ Migration additive : après `git pull`,
+> `npm install` + `npm run db:push` PUIS réinitialiser les sessions de
+> démonstration (reset) et relancer `npm run db:seed` pour recaler les
+> affaires démo au V3 ; les affaires réelles du stock (LES-001, MAT-001,
+> MUT-001...) se re-simulent après le recalage côté BO (qui pousse les
+> loyers du chiffrage CRM).
 
 ## Stack
 
@@ -126,23 +156,31 @@ sur http://localhost:8026.
 - un compte animateur de démonstration :
   `animateur.demo@sylvagreen.club` (rôle animateur) ;
 - trois affaires de démonstration :
-  - **Scierie Lesbats - écorceur** (crédit-bail, coup de cœur, note 18/20) :
-    acompte de 72 000,00 €, part de 7 200,00 € par souscripteur
-    (engagé : le double), échéancier complet acomptes / avancement /
-    60 loyers / VR, un événement retard de livraison ;
+  - **Scierie Lesbats - écorceur** (crédit-bail, coup de cœur, note 18/20),
+    au MODÈLE MÉTIER RÉEL V3 : équipement de 240 000,00 € financé à
+    100 %, apport du club de 72 000,00 € (30 %, base de souscription),
+    part de 7 200,00 € par souscripteur, prêt bancaire de 168 000,00 €
+    (70 %) à 3,5 %, loyer client à 5,5 % (4 584,28 €/mois dont
+    3 056,21 € de remboursement bancaire), VR 1 %, part club 50 % —
+    marge SPV nette de 164,04 €/mois à l'échelle de l'affaire,
+    restitution de l'apport à l'option de cession, TRI réel
+    ~2,8 %/an, un événement retard de livraison ;
   - **Granulats BGI - relance** (prise de capital, note 16/20) : levée de
     500 000,00 € en 10 parts de 50 000,00 €, sortie à 7 ans au TRI 17 % ;
-  - **Séchoir DUPUY** (crédit-bail, note 15/20) : programmée à T1
-    (calendrier d'apparition).
+  - **Séchoir DUPUY** (crédit-bail V3, note 15/20) : programmée à T1
+    (calendrier d'apparition), équipement de 200 000,00 €, apport de
+    60 000,00 €, marge SPV nette de 136,70 €/mois.
 - les données « Clubs investisseurs » : quatre clubs, dix joueurs
   potentiels, trois affaires du stock géolocalisées, et (brique C7)
   trois animateurs potentiels dont un **en poste** sur le club démo
   Corrèze — le reste de l'animation se pilote depuis le back-office
   Zoho (écrans ADM-1/ADM-2).
 
-Les chiffres de ces affaires sont illustratifs, choisis pour être lisibles ;
-le calibrage exact du modèle Lesbats et les tests d'équivalence arrivent
-avec le moteur.
+Les chiffres de ces affaires sont illustratifs, choisis pour être lisibles,
+mais depuis la v3.16.0 leurs ordres de grandeur suivent le modèle métier
+réel V3 (montage SPV 30/70, marge de taux, TRI ~2,8 %/an) ; les tests
+d'équivalence du moteur (`lib/engine/schedule.test.ts`) verrouillent le
+chiffrage de référence LES-001.
 
 La première connexion avec votre propre email et le code 123456 déroule
 l'inscription joueur (prénom, nom, téléphone facultatif, consentement) et
