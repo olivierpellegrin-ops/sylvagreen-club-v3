@@ -482,8 +482,26 @@ export default async function PortefeuillePage() {
       )} (perdue)`;
     } else if (position.status === "CLOSED") {
       // Affaire soldée : le gain encaissé est le mot de la fin, le
-      // potentiel est derrière elle.
-      const net = encaisse - position.investedCents;
+      // potentiel est derrière elle. Deux cas de figure (retour
+      // Olivier 21/12, bug 4 GAU-001) :
+      // - closing ÉCHU dans la fenêtre du jeu (VR ou SORTIE avant
+      //   l'horizon) : net = encaissé brut - souscription, comme
+      //   toujours.
+      // - closing AU-DELÀ de l'horizon (affaire apparue tard au
+      //   catalogue, sa restitution tombe après la fin de partie) :
+      //   l'apport n'est PAS déduit, le joueur touchera sa
+      //   restitution hors partie ; on affiche les seuls gains
+      //   perçus pendant la période. C'est la stratégie du jeu :
+      //   investir tard immobilise l'apport au-delà de la partie,
+      //   garder sa trésorerie permet de gagner.
+      const closingEchu = (fluxParPosition.get(position.id) ?? []).some(
+        (flow) =>
+          (flow.phase === "VR" || flow.phase === "SORTIE") &&
+          flow.month < nowMonth
+      );
+      const net = closingEchu
+        ? encaisse - position.investedCents
+        : encaisse;
       gainClass = net >= 0 ? "up" : "down";
       gainLabel =
         net >= 0
