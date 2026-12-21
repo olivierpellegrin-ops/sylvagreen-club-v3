@@ -192,6 +192,10 @@ describe("mapGamePushToReadyDeal (mappage push → stock)", () => {
       clubRaiseCents: null,
       clubRaisePct: null,
       equipmentAmountCents: null,
+      loyerClientCents: null,
+      loyerBanqueCents: null,
+      vrCents: null,
+      clubMarginPct: null,
       appearAtStep: 0,
       status: "NEW",
       eventScript: null,
@@ -228,6 +232,10 @@ describe("mapGamePushToReadyDeal (mappage push → stock)", () => {
     expect(data.clubRaiseCents).toBeNull();
     expect(data.equipmentAmountCents).toBeNull();
     expect(data.clubRaisePct).toBeNull();
+    expect(data.loyerClientCents).toBeNull();
+    expect(data.loyerBanqueCents).toBeNull();
+    expect(data.vrCents).toBeNull();
+    expect(data.clubMarginPct).toBeNull();
     expect(data.appearAtStep).toBe(0);
     expect(data.eventScript).toBeNull();
     expect(data.status).toBe("NEW");
@@ -253,6 +261,13 @@ const PUSH_SPV = {
   // devient l'apport réel, les parts = 10 % de l'apport).
   equipmentAmountCents: 48000000,
   targetAmountCents: 14704200,
+  // Moteur SPV v3.16.0 (lot 2) : loyers réels du chiffrage —
+  // loyer client 12 495,00 €, loyer bancaire 8 328,00 €, VR client
+  // 1 % du financé, part club 50 (partage 50/50 Lesbats).
+  loyerClientCents: 1249500,
+  loyerBanqueCents: 832800,
+  vrCents: 490140,
+  clubMarginPct: 50,
 };
 
 describe("gamePushSchema — montage SPV", () => {
@@ -268,6 +283,22 @@ describe("gamePushSchema — montage SPV", () => {
     expect(data.clubRaisePct).toBe(30);
     expect(data.equipmentAmountCents).toBe(48000000);
     expect(data.targetAmountCents).toBe(14704200);
+    expect(data.loyerClientCents).toBe(1249500);
+    expect(data.loyerBanqueCents).toBe(832800);
+    expect(data.vrCents).toBe(490140);
+    expect(data.clubMarginPct).toBe(50);
+  });
+
+  it("refuse des loyers négatifs ou une part club hors bornes", () => {
+    expect(
+      gamePushSchema.safeParse({ ...PUSH_SPV, loyerClientCents: -1 }).success
+    ).toBe(false);
+    expect(
+      gamePushSchema.safeParse({ ...PUSH_SPV, clubMarginPct: 101 }).success
+    ).toBe(false);
+    expect(
+      gamePushSchema.safeParse({ ...PUSH_SPV, clubMarginPct: -5 }).success
+    ).toBe(false);
   });
 
   it("accepte un apport client et une collecte club à 0 (cas courant)", () => {
@@ -317,6 +348,10 @@ const DEAL_SOURCE: ImportSourceDeal = {
   clubRaiseCents: null,
   clubRaisePct: null,
   equipmentAmountCents: null,
+  loyerClientCents: null,
+  loyerBanqueCents: null,
+  vrCents: null,
+  clubMarginPct: null,
   events: [
     {
       anchorMonth: 24,
@@ -354,6 +389,10 @@ describe("dealToStockImport (mappage catalogue → stock, spec §3)", () => {
       clubRaiseCents: null,
       clubRaisePct: null,
       equipmentAmountCents: null,
+      loyerClientCents: null,
+      loyerBanqueCents: null,
+      vrCents: null,
+      clubMarginPct: null,
       appearAtStep: 0,
       eventScript: [
         {
@@ -397,6 +436,20 @@ describe("dealToStockImport (mappage catalogue → stock, spec §3)", () => {
     expect(data.clientContributionCents).toBe(0);
     expect(data.clubRaiseCents).toBe(14704200);
     expect(data.clubRaisePct).toBe(30);
+  });
+
+  it("copie les loyers réels du moteur SPV vers le stock (v3.16.0)", () => {
+    const data = dealToStockImport({
+      ...DEAL_SOURCE,
+      loyerClientCents: 1249500,
+      loyerBanqueCents: 832800,
+      vrCents: 490140,
+      clubMarginPct: 50,
+    });
+    expect(data.loyerClientCents).toBe(1249500);
+    expect(data.loyerBanqueCents).toBe(832800);
+    expect(data.vrCents).toBe(490140);
+    expect(data.clubMarginPct).toBe(50);
   });
 });
 

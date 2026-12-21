@@ -15,7 +15,11 @@ import {
   importNewCount,
   type EventScriptItem,
 } from "@/lib/readyDeals";
-import { buildStandardSchedule, standardPartCents } from "@/lib/engine/schedule";
+import {
+  buildSpvSchedule,
+  buildStandardSchedule,
+  standardPartCents,
+} from "@/lib/engine/schedule";
 import { affairesHref, formContext, parseDealForm } from "@/lib/dealForm";
 import { canSimulateReadyDeal } from "@/lib/dealGuards";
 
@@ -192,12 +196,39 @@ export async function simulateReadyDealAction(
 
   const targetAmountCents = readyDeal.targetAmountCents;
   const expectedTriPercent = readyDeal.targetIrr ?? 0;
-  const schedule = buildStandardSchedule({
-    type: dealProductType,
-    targetAmountCents,
-    expectedTriPercent,
-    durationMonths: dealDurationMonths,
-  });
+  // Moteur SPV (v3.16.0, lot 2) : un CRÉDIT-BAIL chiffré (loyers
+  // réels poussés par le BO v0.16.0) génère l'échéancier du modèle
+  // métier réel V3 « marge canalisée » : le club ne touche que SA
+  // part de la marge de taux entre le loyer client et le loyer
+  // bancaire, son apport lui est restitué au closing. Sans loyers
+  // (affaire non chiffrée, capital, participatif), repli sur le
+  // profil illustratif historique.
+  const pretBancaireCents =
+    readyDeal.financedAmountCents !== null
+      ? readyDeal.financedAmountCents -
+        (readyDeal.contributionCents ?? targetAmountCents)
+      : null;
+  const spvSchedule =
+    dealProductType === "CREDIT_BAIL"
+      ? buildSpvSchedule({
+          targetAmountCents,
+          loyerClientCents: readyDeal.loyerClientCents,
+          loyerBanqueCents: readyDeal.loyerBanqueCents,
+          vrClientCents: readyDeal.vrCents,
+          clubMarginPct: readyDeal.clubMarginPct,
+          pretBancaireCents,
+          durationMonths: dealDurationMonths,
+        })
+      : [];
+  const schedule =
+    spvSchedule.length > 0
+      ? spvSchedule
+      : buildStandardSchedule({
+          type: dealProductType,
+          targetAmountCents,
+          expectedTriPercent,
+          durationMonths: dealDurationMonths,
+        });
   if (schedule.length === 0) {
     redirect(hrefErreur(context, "calibrage"));
   }
@@ -269,6 +300,12 @@ export async function simulateReadyDealAction(
         clubRaiseCents: readyDeal.clubRaiseCents,
         clubRaisePct: readyDeal.clubRaisePct,
         equipmentAmountCents: readyDeal.equipmentAmountCents,
+        // Moteur SPV (v3.16.0) : les loyers réels voyagent avec la
+        // copie — la fiche FO-2 en tire la ventilation et le TRI réel.
+        loyerClientCents: readyDeal.loyerClientCents,
+        loyerBanqueCents: readyDeal.loyerBanqueCents,
+        vrCents: readyDeal.vrCents,
+        clubMarginPct: readyDeal.clubMarginPct,
         appearAtStep: readyDeal.appearAtStep,
         status,
         // Traçabilité de la copie (spec §7) : quelle ReadyDeal, et
@@ -436,6 +473,12 @@ interface DuplicateCore {
   clubRaiseCents: number | null;
   clubRaisePct: number | null;
   equipmentAmountCents: number | null;
+  // Moteur SPV (v3.16.0) : loyers réels du chiffrage, copiés comme le
+  // reste du montage.
+  loyerClientCents: number | null;
+  loyerBanqueCents: number | null;
+  vrCents: number | null;
+  clubMarginPct: number | null;
   appearAtStep: number;
 }
 
@@ -478,6 +521,10 @@ async function loadReadyDuplicate(
       clubRaiseCents: readyDeal.clubRaiseCents,
       clubRaisePct: readyDeal.clubRaisePct,
       equipmentAmountCents: readyDeal.equipmentAmountCents,
+      loyerClientCents: readyDeal.loyerClientCents,
+      loyerBanqueCents: readyDeal.loyerBanqueCents,
+      vrCents: readyDeal.vrCents,
+      clubMarginPct: readyDeal.clubMarginPct,
       appearAtStep: readyDeal.appearAtStep,
     },
     eventScript: parsedScript.success ? parsedScript.data : null,
@@ -520,6 +567,10 @@ async function loadDealDuplicate(
       clubRaiseCents: mapped.clubRaiseCents,
       clubRaisePct: mapped.clubRaisePct,
       equipmentAmountCents: mapped.equipmentAmountCents,
+      loyerClientCents: mapped.loyerClientCents,
+      loyerBanqueCents: mapped.loyerBanqueCents,
+      vrCents: mapped.vrCents,
+      clubMarginPct: mapped.clubMarginPct,
       appearAtStep: mapped.appearAtStep,
     },
     eventScript: mapped.eventScript,

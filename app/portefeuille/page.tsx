@@ -95,6 +95,9 @@ interface JournalGroup {
   monthMax: number;
   dealName: string;
   phase: string;
+  // Moteur SPV (v3.16.0) : affaire de crédit-bail chiffrée — le
+  // libellé distingue la marge canalisée du loyer brut equity.
+  spv: boolean;
   count: number;
   // Somme signée des flux du groupe (acomptes négatifs).
   amountCents: number;
@@ -140,7 +143,11 @@ const CHART_SERIES: {
 ];
 
 // Libellé d'un groupe selon sa phase et son nombre de flux.
-function journalLabel(phase: string, count: number): string {
+// Moteur SPV (v3.16.0) : une affaire de crédit-bail chiffrée (loyers
+// réels poussés par le BO) ne verse pas des « loyers » au club mais
+// la MARGE SPV, et son closing restitue l'apport en entier : le
+// journal le dit, pédagogie du modèle métier réel.
+function journalLabel(phase: string, count: number, spv: boolean): string {
   switch (phase) {
     case "ACOMPTE":
       return count > 1 ? `Souscription (${count} acomptes)` : "Souscription";
@@ -149,9 +156,14 @@ function journalLabel(phase: string, count: number): string {
         ? `Loyers d'avancement (${count})`
         : "Loyer d'avancement";
     case "LOYER":
+      if (spv) {
+        return count > 1 ? `Marge SPV (${count} mois)` : "Marge SPV";
+      }
       return count > 1 ? `Loyers (${count} mois)` : "Loyer";
     case "VR":
-      return "Option de cession";
+      return spv
+        ? "Restitution de l'apport + option de cession"
+        : "Option de cession";
     case "SORTIE":
       return "Sortie de participation";
     default:
@@ -304,6 +316,9 @@ export default async function PortefeuillePage() {
         monthMax: flow.month,
         dealName: position.deal.name,
         phase: flow.phase,
+        // Moteur SPV (v3.16.0) : le libellé du journal distingue la
+        // marge canalisée du loyer brut equity.
+        spv: position.deal.loyerClientCents !== null,
         count: 0,
         amountCents: 0,
       };
@@ -331,7 +346,7 @@ export default async function PortefeuillePage() {
       key: `${group.step}|${group.dealName}|${group.phase}`,
       step: group.step,
       monthMax: group.monthMax,
-      label: `${group.dealName} — ${journalLabel(group.phase, group.count)}`,
+      label: `${group.dealName} — ${journalLabel(group.phase, group.count, group.spv)}`,
       amountCents: group.amountCents,
     }));
 

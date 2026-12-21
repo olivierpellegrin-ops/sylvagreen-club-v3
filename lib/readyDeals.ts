@@ -151,6 +151,40 @@ export const gamePushSchema = z.object({
     .max(10_000_000_000)
     .nullable()
     .optional(),
+  // Moteur SPV v3.16.0 (lot 2 « contrat loyers », transporté par le
+  // BO v0.16.0) : loyers RÉELS du chiffrage — loyer mensuel CLIENT
+  // factuel, loyer mensuel BANCAIRE (calculé côté BO par annuité sur
+  // le prêt = financé − apport), valeur résiduelle CLIENT et part de
+  // la marge SPV revenant au club (clubMarginPct, null = 50 au
+  // transport : partage 50/50 Lesbats). Un crédit-bail qui les porte
+  // génère son échéancier V3 (marge canalisée) à la simulation.
+  loyerClientCents: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(10_000_000_000)
+    .nullable()
+    .optional(),
+  loyerBanqueCents: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(10_000_000_000)
+    .nullable()
+    .optional(),
+  vrCents: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(10_000_000_000)
+    .nullable()
+    .optional(),
+  clubMarginPct: z.coerce
+    .number()
+    .min(0)
+    .max(100)
+    .nullable()
+    .optional(),
   appearAtStep: z.coerce.number().int().min(0).max(4).optional(),
   eventScript: z.array(eventScriptItemSchema).max(5).nullable().optional(),
 });
@@ -186,6 +220,10 @@ export interface ReadyDealCreateData {
   clubRaiseCents: number | null;
   clubRaisePct: number | null;
   equipmentAmountCents: number | null;
+  loyerClientCents: number | null;
+  loyerBanqueCents: number | null;
+  vrCents: number | null;
+  clubMarginPct: number | null;
   appearAtStep: number;
   status: "NEW";
   eventScript: EventScriptItem[] | null;
@@ -222,6 +260,10 @@ export function mapGamePushToReadyDeal(
     clubRaiseCents: payload.clubRaiseCents ?? null,
     clubRaisePct: payload.clubRaisePct ?? null,
     equipmentAmountCents: payload.equipmentAmountCents ?? null,
+    loyerClientCents: payload.loyerClientCents ?? null,
+    loyerBanqueCents: payload.loyerBanqueCents ?? null,
+    vrCents: payload.vrCents ?? null,
+    clubMarginPct: payload.clubMarginPct ?? null,
     appearAtStep: payload.appearAtStep ?? 0,
     status: "NEW",
     eventScript: payload.eventScript ?? null,
@@ -261,6 +303,12 @@ export interface ImportSourceDeal {
   clubRaiseCents: number | null;
   clubRaisePct: number | null;
   equipmentAmountCents: number | null;
+  // Moteur SPV v3.16.0 : loyers réels copiés vers le stock comme le
+  // reste du montage (typage structurel, nullable côté stock).
+  loyerClientCents: number | null;
+  loyerBanqueCents: number | null;
+  vrCents: number | null;
+  clubMarginPct: number | null;
   events: {
     anchorMonth: number;
     type: string;
@@ -296,6 +344,10 @@ export interface StockImportData {
   clubRaiseCents: number | null;
   clubRaisePct: number | null;
   equipmentAmountCents: number | null;
+  loyerClientCents: number | null;
+  loyerBanqueCents: number | null;
+  vrCents: number | null;
+  clubMarginPct: number | null;
   appearAtStep: number;
   eventScript: EventScriptItem[] | null;
 }
@@ -327,6 +379,10 @@ export function dealToStockImport(deal: ImportSourceDeal): StockImportData {
     clubRaiseCents: deal.clubRaiseCents,
     clubRaisePct: deal.clubRaisePct,
     equipmentAmountCents: deal.equipmentAmountCents,
+    loyerClientCents: deal.loyerClientCents,
+    loyerBanqueCents: deal.loyerBanqueCents,
+    vrCents: deal.vrCents,
+    clubMarginPct: deal.clubMarginPct,
     appearAtStep: deal.appearAtStep,
     eventScript:
       deal.events.length > 0
