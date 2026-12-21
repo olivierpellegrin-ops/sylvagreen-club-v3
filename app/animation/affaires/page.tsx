@@ -368,12 +368,43 @@ export default async function AffairesPage({
           },
         })
       : null;
-  const supReadyCopies =
+  // Retour Olivier 21/12 : le blocage d'un retrait du stock nomme
+  // les clubs où l'affaire est encore simulée (le décompte global
+  // ne disait pas où vivaient les copies) et la pop-up offre le
+  // retrait forcé (copies supprimées club par club par l'action
+  // serveur, drapeau forcer).
+  const supReadyCopyRows =
     supKind === "ready" && supReadyDeal !== null
-      ? await prisma.deal.count({
+      ? await prisma.deal.findMany({
           where: { readyDealId: supReadyDeal.id },
+          select: {
+            id: true,
+            session: { select: { id: true, name: true, region: true } },
+          },
         })
-      : 0;
+      : [];
+  const supReadyCopies = supReadyCopyRows.length;
+  const supReadyClubMap = new Map<
+    string,
+    { name: string; region: string | null; count: number }
+  >();
+  for (const row of supReadyCopyRows) {
+    const entry = supReadyClubMap.get(row.session.id);
+    if (entry !== undefined) {
+      entry.count += 1;
+    } else {
+      supReadyClubMap.set(row.session.id, {
+        name: row.session.name,
+        region: row.session.region,
+        count: 1,
+      });
+    }
+  }
+  const supReadyClubLabels = [...supReadyClubMap.values()]
+    .map((club) =>
+      club.count > 1 ? `${club.name} (${club.count} simulations)` : club.name
+    )
+    .join(", ");
 
   const selectedClub = clubs.find((club) => club.id === selectedId) ?? null;
   const clubRegion = selectedClub?.region ?? null;
@@ -988,16 +1019,51 @@ export default async function AffairesPage({
               <span className="esc">Pop-up bloquante · Échap = Annuler</span>
             </div>
             {supReadyCopies > 0 ? (
-              <div className="confirm-body">
-                <p className="confirm-warn">
-                  Impossible : cette affaire du stock est encore simulée
-                  dans {supReadyCopies} club{supReadyCopies > 1 ? "s" : ""}.
-                  Supprimez d&apos;abord{" "}
-                  {supReadyCopies > 1 ? "ses simulations" : "sa simulation"}
-                  {" "}— le panneau « simulées » du club concerné ou la
-                  pop-up d&apos;édition offrent le bouton.
-                </p>
-              </div>
+              // Retrait forcé (retour Olivier 21/12) : les clubs où
+              // la copie vit sont NOMMÉS (le blocage muet rendait le
+              // retrait impossible quand les copies vivaient dans un
+              // autre club que celui affiché), et le bouton nettoie
+              // tout d&apos;un coup — l&apos;action serveur supprime
+              // les copies club par club sous verrou (forcer=on).
+              <form action={deleteReadyDealAction.bind(null, supReadyDeal.id)}>
+                <input type="hidden" name="club" value={selectedId} />
+                <input
+                  type="hidden"
+                  name="regionFilter"
+                  value={regionFilter}
+                />
+                <input type="hidden" name="forcer" value="on" />
+                <div className="confirm-body">
+                  <p className="confirm-warn">
+                    Cette affaire du stock est encore simulée dans{" "}
+                    {supReadyCopies} club{supReadyCopies > 1 ? "s" : ""} :{" "}
+                    <b>{supReadyClubLabels}</b>. Pour la retirer du stock,
+                    supprimez d&apos;abord{" "}
+                    {supReadyCopies > 1 ? "ses simulations" : "sa simulation"}{" "}
+                    — le panneau « simulées » du club concerné ou la pop-up
+                    d&apos;édition offrent le bouton.
+                  </p>
+                  <p className="muted small">
+                    Ou retirez l&apos;affaire du stock ET{" "}
+                    {supReadyCopies > 1 ? "ses simulations" : "sa simulation"}{" "}
+                    d&apos;un coup : les positions, écritures de trésorerie,
+                    échéanciers et événements des clubs concernés seront
+                    définitivement supprimés.
+                  </p>
+                </div>
+                <div className="confirm-foot">
+                  <Link href={closeHref} className="bo-btn ghost small">
+                    Annuler
+                  </Link>
+                  <PendingButton
+                    type="submit"
+                    className="bo-btn danger small"
+                    title="Retrait du stock global (mode actif) et suppression de toutes ses simulations dans les clubs."
+                  >
+                    Supprimer du stock et ses simulations
+                  </PendingButton>
+                </div>
+              </form>
             ) : (
               <form action={deleteReadyDealAction.bind(null, supReadyDeal.id)}>
                 <input type="hidden" name="club" value={selectedId} />

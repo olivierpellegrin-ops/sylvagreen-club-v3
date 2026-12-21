@@ -619,11 +619,16 @@ export default function EditorForm({
             <div className="ed-row ed-row-cal">
               <label className="field">
                 Montant (€)
+                {/* 21/12 : step 100 refusait tout montant non aligné
+                    (ex. 642 703, message « valeurs valides les plus
+                    proches 642701/642801 ») et bloquait l'arrondi au
+                    centime de l'apport (196 204,57 €). any = tout
+                    montant exact passe. */}
                 <input
                   name="amountEuros"
                   type="number"
                   min={1}
-                  step={100}
+                  step="any"
                   required
                   value={amountEuros}
                   onChange={(event) => setAmountEuros(Number(event.target.value) || 0)}

@@ -617,25 +617,65 @@ export async function duplicateToStockAction(
 // Retrait d'une affaire du stock global (retour Olivier 06/12) :
 // les vieilles affaires concrétisées ou refusées doivent pouvoir
 // sortir du mode actif. Garde : une affaire encore simulée quelque
-// part ne se retire pas — la pop-up de confirmation l'affiche en
-// mode bloqué, et l'action serveur ne fait confiance à personne.
-// Pas de verrou de session ni de bump : le stock est global et
-// invisible côté joueurs (D-G2).
+// part ne se retire pas en silence — la pop-up de confirmation
+// nomme les clubs concernés, et l'action serveur ne fait confiance
+// à personne sans le drapeau « forcer ».
+// Retrait forcé (retour Olivier 21/12) : une affaire du stock peut
+// rester bloquée par des simulations vivant dans un AUTRE club
+// (ex. vieilles copies de recette du club démo) — le panneau
+// « simulées » du club courant n'en montrait rien, le retrait était
+// impossible sans explication. Avec forcer=on, les copies sont
+// supprimées CLUB PAR CLUB, sous le verrou de chaque session
+// concernée, avec leurs positions, écritures de trésorerie,
+// échéanciers et événements (même cascade que deleteDealAction) ;
+// chaque session est bumpée pour avertir ses écrans. Sans forcer :
+// stock global, pas de verrou ni de bump, invisible côté joueurs
+// (D-G2).
 export async function deleteReadyDealAction(
   readyDealId: string,
   formData: FormData
 ): Promise<void> {
   await requireAnimatorSessionId();
   const context = formContext(formData);
+  const forcer = formData.get("forcer") === "on";
 
-  const copies = await prisma.deal.count({
+  const copies = await prisma.deal.findMany({
     where: { readyDealId },
+    select: { id: true, sessionId: true },
   });
-  if (copies > 0) {
+  if (copies.length > 0 && !forcer) {
     throw new Error(
       "Cette affaire du stock est encore simulée : supprimez d'abord ses simulations."
     );
   }
+
+  if (forcer && copies.length > 0) {
+    const sessionIds = [...new Set(copies.map((copy) => copy.sessionId))];
+    for (const sessionId of sessionIds) {
+      const ids = copies
+        .filter((copy) => copy.sessionId === sessionId)
+        .map((copy) => copy.id);
+      await withSessionLock(sessionId, async (tx) => {
+        await tx.cashTransaction.deleteMany({
+          where: { dealId: { in: ids } },
+        });
+        await tx.position.deleteMany({ where: { dealId: { in: ids } } });
+        await tx.gameEvent.deleteMany({ where: { dealId: { in: ids } } });
+        await tx.scheduleEntry.deleteMany({
+          where: { dealId: { in: ids } },
+        });
+        await tx.deal.deleteMany({ where: { id: { in: ids } } });
+      });
+      await bumpRevision(sessionId);
+    }
+  }
+
+  // C1/C7 : les affectations club ↔ affaire (ClubAffaire) référencent
+  // la ReadyDeal par VRAIE clé étrangère — sans ce nettoyage,
+  // PostgreSQL refuse la suppression (contrainte
+  // ClubAffaire_affaireId_fkey, bug 21/12) : l'affaire quitte le
+  // stock, ses affectations n'ont plus de sens et partent avec elle.
+  await prisma.clubAffaire.deleteMany({ where: { affaireId: readyDealId } });
 
   await prisma.readyDeal.deleteMany({ where: { id: readyDealId } });
 
