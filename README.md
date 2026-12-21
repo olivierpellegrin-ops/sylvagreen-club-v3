@@ -85,6 +85,26 @@ La spécification détaillée et les maquettes sont conservées hors dépôt.
 > MUT-001...) se re-simulent après le recalage côté BO (qui pousse les
 > loyers du chiffrage CRM).
 
+> RECETTE MOTEUR V3 (21/12, v3.17.0) : correctifs de la recette du stock
+> réel (9 affaires re-poussées du CRM) : (1) retrait du stock — les
+> simulations qui bloquent une ReadyDeal sont nommées par club et le
+> bouton « Supprimer du stock et ses simulations » nettoie tout (drapeau
+> forcer, cascade club par club sous withSessionLock, bump de chaque
+> session concernée) ; (2) le crash de clé étrangère
+> ClubAffaire_affaireId_fkey au retrait est réglé : les affectations
+> club ↔ affaire partent avec la ReadyDeal, au retrait du stock comme à
+> la suppression d'une copie ; (3) le champ Montant de l'éditeur passe
+> en step any (le pas de 100 refusait tout montant non aligné, ex.
+> l'apport 196 204,57 €) ; (4) le portefeuille ne déduit plus l'apport
+> d'une affaire soldée dont le closing tombe au-delà de l'horizon de
+> 120 mois (GAU-001 apparue au mois 72 : gains perçus pendant la
+> période, restitution hors partie, stratégie du jeu). Fix majeur
+> d'édition : updateDealAction reconstruit l'échéancier V3 d'un
+> crédit-bail chiffré par buildSpvSchedule depuis les champs portés
+> par la fiche en base (l'édition régénérait le profil illustratif et
+> détruisait la marge canalisée). Aucune migration ; après git pull :
+> npm run dev.
+
 ## Stack
 
 - Next.js 15 (App Router) + TypeScript strict
