@@ -44,8 +44,12 @@ import {
 // Vue « Affaires » v2 (maquette BO-9 v2 + pop-up BO-10 v2, spec §6.2
 // et §6.3, briques G2-G3) : DEUX PANNEAUX À CODES COULEURS côte à
 // côte —
-//   - à gauche, le STOCK GLOBAL des affaires prêtes à simuler
-//     (arrivées du back-office Zoho) : orange = NOUVELLE, édition
+//   - à gauche, le STOCK des affaires prêtes à simuler : GLOBAL
+//     pour une session sans club (démos d'origine), AFFECTÉ AU CLUB
+//     sinon (règle R-AFF du 22/12 : seules les affaires affectées
+//     par l'ADMINISTRATEUR depuis la Console des clubs du BO Zoho
+//     y figurent, la garde serveur de simulateReadyDealAction
+//     applique la même règle) ; orange = NOUVELLE, édition
 //     obligatoire avant simulation (garde R1) ; verte = PRÊTE,
 //     simulable dans le club sélectionné ;
 //   - à droite, les affaires SIMULÉES du club sélectionné, par ordre
@@ -196,6 +200,8 @@ const ERREURS_SIMULER: Record<string, string> = {
     "Calibrage invalide : l'échéancier standard ne peut pas être généré (montant, durée ou TRI à corriger à l'édition).",
   introuvable: "Affaire du stock introuvable.",
   club: "Club introuvable.",
+  nonaffectee:
+    "Affaire non affectée à ce club par l'administrateur (règle R-AFF) : demandez l'affectation depuis le back-office Affaires Zoho, onglet Clubs → Console des clubs.",
 };
 
 function SimulerErreur({ code }: { code: string }) {
@@ -310,6 +316,29 @@ export default async function AffairesPage({
     redirect("/login");
   }
 
+  // ----- R-AFF (22/12, verrou 2, arbitrage Olivier) : le panneau
+  // stock d'une session DE CLUB ne montre que les affaires AFFECTÉES
+  // au club par l'administrateur (Console des clubs du BO Zoho,
+  // verrou 1) — séparation totale entre clubs, mutualisation d'une
+  // affaire sur plusieurs clubs restant une décision administrateur.
+  // Les sessions SANS club (démos d'origine, clubId null) gardent le
+  // stock global complet. La garde serveur de
+  // simulateReadyDealAction applique la même règle : cet affichage
+  // ne fait que refléter ce que le serveur laissera passer. -----
+  const estSessionClub = clubSession.clubId !== null;
+  const affectationsClub = clubSession.clubId !== null
+    ? await prisma.clubAffaire.findMany({
+        where: { clubId: clubSession.clubId, mode: "SIMULATION" },
+        select: { affaireId: true, portee: true, federee: true },
+      })
+    : [];
+  const affectationParId = new Map(
+    affectationsClub.map((a) => [a.affaireId, a])
+  );
+  const stockVisible = estSessionClub
+    ? stock.filter((deal) => affectationParId.has(deal.id))
+    : stock;
+
   // ----- Données de la pop-up (G3, BO-10 v2) -----
   const modalReadyDeal =
     editKind === "ready" && editId !== null
@@ -410,8 +439,8 @@ export default async function AffairesPage({
   const clubRegion = selectedClub?.region ?? null;
 
   // ----- Bandeau de synthèse : stock + club sélectionné -----
-  const stockTotal = stock.length;
-  const stockNew = stock.filter((deal) => deal.status === "NEW").length;
+  const stockTotal = stockVisible.length;
+  const stockNew = stockVisible.filter((deal) => deal.status === "NEW").length;
   const stockReady = stockTotal - stockNew;
 
   const duration = clubSession.stepDurationMonths;
@@ -542,9 +571,15 @@ export default async function AffairesPage({
   const clubCloses = lignesSim.filter((l) => l.statut.startsWith("close")).length;
 
   // ----- Stock : filtres région, tri région du club puis note -----
-  const chips = regionChips(stock, clubRegion);
+  // R-AFF (22/12) : pour une session de club, le filtre région ne
+  // s'applique pas — une affectation administrateur est TOUJOURS
+  // visible, quelle que soit sa portée (LOCALE, VOISINAGE, NATIONALE
+  // confirmée ou fédérée).
+  const chips = regionChips(stockVisible, clubRegion);
   const filteredStock = sortReadyDeals(
-    filterReadyDeals(stock, regionFilter, clubRegion),
+    estSessionClub
+      ? stockVisible
+      : filterReadyDeals(stockVisible, regionFilter, clubRegion),
     clubRegion
   );
 
@@ -1185,9 +1220,12 @@ export default async function AffairesPage({
           <section className="panel">
             <div className="panel-t">
               <h3>Affaires prêtes à simuler</h3>
-              <span className="cnt">stock global · {stockTotal}</span>
+              <span className="cnt">
+                {estSessionClub ? "stock affecté au club" : "stock global"}{" "}
+                · {stockTotal}
+              </span>
             </div>
-            {stockTotal > 0 ? (
+            {stockTotal > 0 && !estSessionClub ? (
               <div className="filters">
                 {chips.map((chip) => (
                   <Link
@@ -1212,10 +1250,21 @@ export default async function AffairesPage({
 
             {stockTotal === 0 ? (
               <p className="muted" style={{ margin: "6px 0 10px" }}>
-                Le stock est vide : cliquez sur « Importer les affaires du
-                club » pour l&apos;alimenter d&apos;essai. En mode actif, le
-                back-office Affaires Zoho y poussera ses affaires
-                directement.
+                {estSessionClub ? (
+                  <>
+                    Aucune affaire affectée à ce club pour l&apos;instant :
+                    l&apos;administrateur les affecte depuis le back-office
+                    Affaires Zoho, onglet Clubs → Console des clubs. Elles
+                    apparaîtront ici dès l&apos;affectation.
+                  </>
+                ) : (
+                  <>
+                    Le stock est vide : cliquez sur « Importer les affaires du
+                    club » pour l&apos;alimenter d&apos;essai. En mode actif, le
+                    back-office Affaires Zoho y poussera ses affaires
+                    directement.
+                  </>
+                )}
               </p>
             ) : filteredStock.length === 0 ? (
               <p className="muted" style={{ margin: "6px 0 10px" }}>
@@ -1224,6 +1273,9 @@ export default async function AffairesPage({
             ) : (
               filteredStock.map((deal) => {
                 const isNew = deal.status === "NEW";
+                // R-AFF (22/12) : badges de l'affectation administrateur
+                // (portée déduite, fédérée) sur les cartes du club.
+                const affectation = affectationParId.get(deal.id);
                 return (
                   <div
                     key={deal.id}
@@ -1237,6 +1289,15 @@ export default async function AffairesPage({
                           {deal.name}
                         </Link>
                         {deal.productType ? typeBadge(deal.productType) : null}
+                        {affectation?.federee ? (
+                          <span className="badge b-coup">fédérée</span>
+                        ) : null}
+                        {affectation != null &&
+                        affectation.portee !== "LOCALE" ? (
+                          <span className="badge b-region">
+                            {affectation.portee.toLowerCase()}
+                          </span>
+                        ) : null}
                         {deal.favourite ? (
                           <span className="badge b-coup">★ coup de cœur</span>
                         ) : null}

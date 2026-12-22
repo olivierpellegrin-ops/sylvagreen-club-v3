@@ -3,15 +3,11 @@ import { redirect } from "next/navigation";
 
 import { requireAnimatorUser, resolveAnimSessionId } from "@/lib/animSession";
 import { prisma } from "@/lib/db";
-import { departementParCode, porteeEntre } from "@/lib/departements";
+import { departementParCode } from "@/lib/departements";
 import { euros } from "@/lib/format";
 import BoShell from "@/components/animation/BoShell";
 
-import {
-  bloquerMembreAction,
-  integrerAffaireAction,
-  retirerAffaireAction,
-} from "./actions";
+import { bloquerMembreAction } from "./actions";
 import MonClubActionForm from "./MonClubActionForm";
 
 // Brique C10 (ANIM-1, spec clubs v3.1 §8-ter) : « Mon club », le
@@ -22,9 +18,10 @@ import MonClubActionForm from "./MonClubActionForm";
 // voit QUE ses clubs. Le code d'activation du club est en LECTURE
 // seule (sa génération/régénération reste à l'administrateur BO
 // Zoho, R-CLB-12) ; le blocage d'un membre est motivé et tracé
-// (R-CLB-14) ; le catalogue n'intègre que LOCALE/VOISINAGE
-// (R-CLB-15) ; le retrait est réversible tant qu'aucune session
-// n'a consommé l'affaire (R-CLB-4).
+// (R-CLB-14) ; R-AFF (22/12) : les affaires affectées au club sont
+// posées par l'ADMINISTRATEUR (Console des clubs du BO Zoho),
+// l'animateur les lit ici et les utilise en simulation — il
+// n'intègre ni ne retire d'affaire lui-même (R-CLB-15 abrogée).
 
 export default async function MonClubPage({
   searchParams,
@@ -82,16 +79,18 @@ export default async function MonClubPage({
   // onglets de sélection, le club demandé sinon le premier.
   const club = clubs.find((c) => c.id === sp.club) ?? clubs[0];
 
-  // --- Affaires affectées (R-CLB-4) ---
+  // --- Affaires affectées (R-CLB-4) : posées par l'ADMINISTRATEUR
+  // depuis la Console des clubs du BO Zoho (R-AFF, 22/12) — lues
+  // ici par l'animateur, jamais créées ni retirées par lui. ---
   const affectations = await prisma.clubAffaire.findMany({
     where: { clubId: club.id },
     include: { affaire: true },
     orderBy: { affecteAt: "desc" },
   });
-  const affecteesIds = new Set(affectations.map((a) => a.affaireId));
 
   // Sessions du club → affaires déjà consommées par une partie
-  // (Deal copié) : retrait définitivement impossible (R-CLB-4).
+  // (Deal copié) : le retrait administrateur en est refusé, la
+  // mention reste informative ici.
   const consommees = await prisma.deal.findMany({
     where: { session: { clubId: club.id }, readyDealId: { not: null } },
     select: { readyDealId: true },
@@ -99,18 +98,6 @@ export default async function MonClubPage({
   const consommeesIds = new Set(
     consommees.map((d) => d.readyDealId).filter(Boolean) as string[],
   );
-
-  // --- Catalogue éligible (R-CLB-15) : stock READY, localisé, de
-  // portée LOCALE ou VOISINAGE depuis le club, pas encore affectée.
-  const stock = await prisma.readyDeal.findMany({
-    where: { status: "READY", departement: { not: null } },
-    orderBy: { pushedAt: "desc" },
-  });
-  const eligibles = stock.filter((d) => {
-    const departement = d.departement;
-    if (!departement || affecteesIds.has(d.id)) return false;
-    return porteeEntre(club.codeDept, departement) !== "NATIONALE";
-  });
 
   // --- Membres (R-CLB-14) ---
   const membres = await prisma.clubMembre.findMany({
@@ -250,10 +237,16 @@ export default async function MonClubPage({
           <h2 className="card-t">
             Affaires affectées ({affectations.length})
           </h2>
+          <p className="muted small" style={{ margin: "0 0 8px" }}>
+            Affectées par l&apos;administrateur SylvaGreen (Console des
+            clubs du back-office Affaires Zoho) — vous les utilisez en
+            simulation, vous ne les choisissez pas.
+          </p>
           {affectations.length === 0 ? (
             <p className="muted" style={{ margin: 0 }}>
-              Aucune affaire affectée — intégrez-en depuis le catalogue
-              éligible ci-dessous.
+              Aucune affaire affectée pour l&apos;instant — elles
+              apparaîtront ici dès que l&apos;administrateur les aura
+              affectées à votre club.
             </p>
           ) : (
             affectations.map((a) => (
@@ -271,57 +264,13 @@ export default async function MonClubPage({
                       : ""}
                   </span>
                 </div>
-                {consommeesIds.has(a.affaireId) ? (
-                  <span className="muted small">
-                    consommée par une session — retrait impossible
-                  </span>
-                ) : (
-                  <MonClubActionForm
-                    action={retirerAffaireAction}
-                    hidden={{ clubId: club.id, affaireId: a.affaireId }}
-                    label="Retirer"
-                    confirmation="Retirer cette affaire du club ? Le retrait reste réversible tant qu'aucune session ne l'a consommée."
-                  />
-                )}
-              </div>
-            ))
-          )}
-        </div>
-
-        <div className="card">
-          <h2 className="card-t">
-            Catalogue éligible ({eligibles.length})
-          </h2>
-          <p className="muted small" style={{ margin: "0 0 8px" }}>
-            Affaires prêtes du stock, locales ou de voisinage (R-CLB-15) —
-            les affaires nationales restent du ressort de SylvaGreen.
-          </p>
-          {eligibles.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>
-              Aucune affaire éligible pour le moment.
-            </p>
-          ) : (
-            eligibles.map((d) => (
-              <div className="mc-ligne" key={d.id}>
-                <div>
-                  <b>{d.name}</b>
-                  <br />
-                  <span className="muted small">
-                    {d.beneficiary ?? "bénéficiaire à préciser"}
-                    {d.departement
-                      ? ` · ${departementParCode(d.departement)?.nom ?? d.departement}`
-                      : ""}
-                    {d.targetAmountCents
-                      ? ` · cible ${euros(d.targetAmountCents)}`
-                      : ""}
-                  </span>
-                </div>
-                <MonClubActionForm
-                  action={integrerAffaireAction}
-                  hidden={{ clubId: club.id, affaireId: d.id }}
-                  label="Intégrer"
-                  boutonClasse="btn btn-primary"
-                />
+                <span className="muted small">
+                  {a.portee.toLowerCase()}
+                  {a.federee ? " · fédérée" : ""}
+                  {consommeesIds.has(a.affaireId)
+                    ? " · consommée par une session"
+                    : ""}
+                </span>
               </div>
             ))
           )}
