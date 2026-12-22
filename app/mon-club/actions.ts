@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 
 import { animEmailOrNull } from "@/lib/animSession";
 import { prisma } from "@/lib/db";
-import { porteeEntre } from "@/lib/departements";
 
 // Brique C10 (ANIM-1) : actions de l'écran « Mon club » du BO
 // animateur. SÉCURITÉ : chaque action vérifie côté serveur que le
@@ -13,6 +12,15 @@ import { porteeEntre } from "@/lib/departements";
 // l'action revérifie, rien ne passe par un identifiant de confiance
 // client. Style du chantier : retour { ok, message } affiché par
 // MonClubActionForm, revalidatePath, échec sans levée.
+//
+// R-AFF (22/12, arbitrage Olivier) : l'animateur n'a PLUS aucun
+// pouvoir d'affectation — les anciennes actions
+// integrerAffaireAction / retirerAffaireAction (R-CLB-15, abrogée)
+// sont supprimées : la Console des clubs du BO Zoho administrateur
+// est la seule source des affectations club ↔ affaire (verrou 1) ;
+// l'animateur utilise les affaires affectées (verrou 2, la garde
+// serveur de simulateReadyDealAction fait foi). Il ne reste ici
+// que le blocage motivé d'un membre (R-CLB-14).
 
 export type MonClubEtat = { ok: boolean; message: string };
 
@@ -34,95 +42,10 @@ async function contexte(clubId: string) {
   return { animateur, club };
 }
 
-// R-CLB-15 : intégration d'une nouvelle affaire au club par
-// l'animateur — uniquement READY, département renseigné, et de
-// portée LOCALE ou VOISINAGE depuis le club (JAMAIS NATIONALE :
-// l'affectation nationale reste du ressort de l'administrateur).
-// Idempotente par l'unicité [clubId, affaireId, mode] (R-CLB-4).
-export async function integrerAffaireAction(
-  _prev: MonClubEtat,
-  formData: FormData,
-): Promise<MonClubEtat> {
-  const clubId = formData.get("clubId")?.toString() ?? "";
-  const affaireId = formData.get("affaireId")?.toString() ?? "";
-  const ctx = await contexte(clubId);
-  if (!ctx) return { ok: false, message: "Action refusée — ce club n'est pas le vôtre." };
-
-  const affaire = await prisma.readyDeal.findUnique({
-    where: { id: affaireId },
-  });
-  if (!affaire || affaire.status !== "READY" || !affaire.departement) {
-    return {
-      ok: false,
-      message: "Affaire indisponible : elle doit être prête et localisée.",
-    };
-  }
-  const portee = porteeEntre(ctx.club.codeDept, affaire.departement);
-  if (portee === "NATIONALE") {
-    return {
-      ok: false,
-      message:
-        "Affaire hors de votre territoire : un club n'intègre que des affaires locales ou de voisinage (R-CLB-15).",
-    };
-  }
-
-  await prisma.clubAffaire.upsert({
-    where: {
-      clubId_affaireId_mode: {
-        clubId: ctx.club.id,
-        affaireId: affaire.id,
-        mode: "SIMULATION",
-      },
-    },
-    create: {
-      clubId: ctx.club.id,
-      affaireId: affaire.id,
-      portee,
-      mode: "SIMULATION",
-      affectePar: `${ctx.animateur.nom} (animateur)`,
-    },
-    update: {},
-  });
-
-  revalidatePath("/mon-club");
-  return {
-    ok: true,
-    message: `« ${affaire.name} » intégrée au catalogue du club (${portee.toLowerCase()}).`,
-  };
-}
-
-// R-CLB-4 : retrait d'une affaire — RÉVERSIBLE tant qu'aucune session
-// n'a consommé l'affaire (un Deal lié existe) ; sinon refus explicite,
-// l'affaire fait partie de l'historique du jeu.
-export async function retirerAffaireAction(
-  _prev: MonClubEtat,
-  formData: FormData,
-): Promise<MonClubEtat> {
-  const clubId = formData.get("clubId")?.toString() ?? "";
-  const affaireId = formData.get("affaireId")?.toString() ?? "";
-  const ctx = await contexte(clubId);
-  if (!ctx) return { ok: false, message: "Action refusée — ce club n'est pas le vôtre." };
-
-  const consommee = await prisma.deal.findFirst({
-    where: { readyDealId: affaireId, session: { clubId: ctx.club.id } },
-    select: { id: true },
-  });
-  if (consommee) {
-    return {
-      ok: false,
-      message:
-        "Retrait impossible : une session a déjà consommé cette affaire (R-CLB-4).",
-    };
-  }
-
-  const res = await prisma.clubAffaire.deleteMany({
-    where: { clubId: ctx.club.id, affaireId },
-  });
-  revalidatePath("/mon-club");
-  return res.count > 0
-    ? { ok: true, message: "Affaire retirée du club — le retrait reste réversible." }
-    : { ok: false, message: "Cette affaire n'est plus affectée au club." };
-}
+// R-AFF (22/12) : integrerAffaireAction et retirerAffaireAction
+// (ancienne règle R-CLB-15) sont SUPPRIMÉES — l'affectation des
+// affaires au club relève de l'ADMINISTRATEUR (Console des clubs du
+// BO Zoho), l'animateur ne crée ni ne retire d'affectation.
 
 // R-CLB-14 : blocage d'un membre — MOTIVÉ (motif obligatoire),
 // daté et signé dans la ligne (bloqueMotif/bloqueAt/bloquePar).

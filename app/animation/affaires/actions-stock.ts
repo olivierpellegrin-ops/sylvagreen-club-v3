@@ -245,10 +245,30 @@ export async function simulateReadyDealAction(
   await withSessionLock(sessionId, async (tx) => {
     const clubSession = await tx.clubSession.findUnique({
       where: { id: sessionId },
-      select: { id: true },
+      select: { id: true, clubId: true },
     });
     if (!clubSession) {
       redirect(hrefErreur(context, "club"));
+    }
+    // R-AFF (22/12, verrou 2, arbitrage Olivier) : une session de
+    // club ne simule QUE les affaires AFFECTÉES à son club par
+    // l'administrateur (Console des clubs du BO Zoho, seul détenteur
+    // du verrou 1 — ajouter une affectation la fait apparaître ici,
+    // la retirer la fait disparaître). Les sessions SANS club
+    // (démos d'origine, clubId null) gardent la simulation libre :
+    // elles ne relèvent pas du découpage en clubs.
+    if (clubSession.clubId !== null) {
+      const affectation = await tx.clubAffaire.findFirst({
+        where: {
+          clubId: clubSession.clubId,
+          affaireId: readyDealId,
+          mode: "SIMULATION",
+        },
+        select: { id: true },
+      });
+      if (!affectation) {
+        redirect(hrefErreur(context, "nonaffectee"));
+      }
     }
     // Une copie par club : déjà simulée ici = refus.
     const already = await tx.deal.findFirst({
