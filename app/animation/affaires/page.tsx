@@ -326,7 +326,7 @@ export default async function AffairesPage({
   // simulateReadyDealAction applique la même règle : cet affichage
   // ne fait que refléter ce que le serveur laissera passer. -----
   const estSessionClub = clubSession.clubId !== null;
-  const affectationsClub = estSessionClub
+  const affectationsClub = clubSession.clubId !== null
     ? await prisma.clubAffaire.findMany({
         where: { clubId: clubSession.clubId, mode: "SIMULATION" },
         select: { affaireId: true, portee: true, federee: true },
